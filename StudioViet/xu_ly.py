@@ -231,11 +231,20 @@ def _goi_claude(model: str, he_thong: str, noi_dung: str, nhiet=0.3) -> dict:
         "model": model, "max_tokens": 8000, "temperature": nhiet,
         "system": he_thong + " Chỉ trả về đúng một đối tượng JSON, không thêm chữ nào khác.",
         "messages": [{"role": "user", "content": noi_dung}]})
+    if r.status_code in (401, 403, 429) or (r.status_code == 400 and "credit" in r.text):
+        raise LoiDangNhap(f"Claude API {r.status_code}: {r.text[:200]}")
     if r.status_code != 200:
         raise RuntimeError(f"Claude API {r.status_code}: {r.text[:200]}")
     txt = "".join(b.get("text", "") for b in r.json().get("content", []) if b.get("type") == "text")
     m = re.search(r"\{.*\}", txt, flags=re.S)
     return json.loads(m.group(0) if m else txt)
+
+
+class LoiDangNhap(RuntimeError):
+    pass
+
+
+TRANG_THAI = {"du_phong": None, "hong": None}  # model Ollama du phong; ly do Claude hong
 
 
 def claude_code_exe() -> str | None:
@@ -253,8 +262,11 @@ def _goi_claude_code(model: str, he_thong: str, noi_dung: str, nhiet=0.3) -> dic
     r = subprocess.run([exe, "-p", "--output-format", "json", "--model", ten, "--max-turns", "1"],
                        input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace",
                        timeout=900, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    if r.returncode != 0:
-        raise RuntimeError(f"Claude Code lỗi: {(r.stderr or r.stdout)[-300:]}")
+    if r.returncode != 0 or '"is_error":true' in r.stdout.replace(" ", ""):
+        thong_bao = (r.stderr or r.stdout)[-400:]
+        if re.search(r"log ?in|auth|time limit|credential|expired|usage limit|rate limit", thong_bao, re.I):
+            raise LoiDangNhap(thong_bao.strip())
+        raise RuntimeError(f"Claude Code lỗi: {thong_bao}")
     try:
         txt = json.loads(r.stdout).get("result", "")
     except Exception:
@@ -264,10 +276,22 @@ def _goi_claude_code(model: str, he_thong: str, noi_dung: str, nhiet=0.3) -> dic
 
 
 def _goi(model: str, he_thong: str, noi_dung: str, nhiet=0.3) -> dict:
-    if model.startswith("claudecode"):
-        return _goi_claude_code(model, he_thong, noi_dung, nhiet)
-    if model.startswith("claude"):
-        return _goi_claude(model, he_thong, noi_dung, nhiet)
+    if model.startswith("claude") and TRANG_THAI["hong"]:
+        if not TRANG_THAI["du_phong"]:
+            raise RuntimeError("Claude không dùng được và không có Ollama dự phòng")
+        return _goi_ollama(TRANG_THAI["du_phong"], he_thong, noi_dung, nhiet)
+    try:
+        if model.startswith("claudecode"):
+            return _goi_claude_code(model, he_thong, noi_dung, nhiet)
+        if model.startswith("claude"):
+            return _goi_claude(model, he_thong, noi_dung, nhiet)
+    except LoiDangNhap as e:
+        TRANG_THAI["hong"] = str(e)
+        if TRANG_THAI.get("cb"):
+            log(TRANG_THAI["cb"], "⚠ Claude báo lỗi đăng nhập hoặc hết hạn mức: " + str(e)[:160])
+            log(TRANG_THAI["cb"], "  -> Phần còn lại chạy bằng Ollama "
+                + (TRANG_THAI["du_phong"] or "(không có)") + ". Đăng nhập lại: chạy 5_CaiClaudeCode.bat")
+        return _goi(model, he_thong, noi_dung, nhiet)
     return _goi_ollama(model, he_thong, noi_dung, nhiet)
 
 
@@ -458,6 +482,12 @@ def bien_tap(doan: list[dict], model: str, cb=None) -> None:
 
 def dich(doan, model_ollama: str, phong_cach: str, cb=None, tu_bien_tap: bool = True, may_ai: str = "ollama"):
     model = None
+    ung_vien = [m.strip() for m in model_ollama.split(",") if m.strip()] or ["qwen3:8b", "qwen3:4b"]
+    TRANG_THAI.update(hong=None, cb=cb, du_phong=None)
+    if may_ai.startswith("claude"):
+        if not any(ollama_co(m) for m in ung_vien):
+            bat_ollama()
+        TRANG_THAI["du_phong"] = next((m for m in ung_vien if ollama_co(m)), None)
     if may_ai.startswith("claudecode"):
         if claude_code_exe():
             model = may_ai
@@ -469,7 +499,6 @@ def dich(doan, model_ollama: str, phong_cach: str, cb=None, tu_bien_tap: bool = 
         else:
             log(cb, "Chưa có khóa API Claude -> dùng Ollama trên máy.")
     if model is None:
-        ung_vien = [m.strip() for m in model_ollama.split(",") if m.strip()] or ["qwen3:8b", "qwen3:4b"]
         if not any(ollama_co(m) for m in ung_vien):
             bat_ollama()
         model = next((m for m in ung_vien if ollama_co(m)), None)

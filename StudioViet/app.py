@@ -28,7 +28,7 @@ DUOI_AM = {".wav", ".mp3", ".flac", ".m4a", ".ogg"}
 COT = ["Bắt đầu", "Kết thúc", "Gốc", "Tiếng Việt", "Kiểm tra"]
 
 
-def bang(doan):
+def bang_dich_df(doan):
     return pd.DataFrame([[d["bd"], d["kt"], d["goc"], d["viet"], " · ".join(d.get("ghi_chu", []))] for d in doan], columns=COT)
 
 # ---------------------------------------------------------------- san de tai
@@ -136,7 +136,7 @@ def buoc1(file, ngon_ngu, model, phong_cach, tu_bt=True, may_ai="ollama"):
             raise kq["loi"]
         doan = kq["doan"]
         (tm / "doan.json").write_text(json.dumps(doan, ensure_ascii=False, indent=1), encoding="utf-8")
-        df = bang(doan)
+        df = bang_dich_df(doan)
         nk("XONG bước 1. Sửa bản dịch trong bảng nếu cần, rồi bấm Bước 2.")
         yield df, str(tm), str(nk)
     except Exception as e:
@@ -162,7 +162,7 @@ def dich_lai(df, tm, model, phong_cach, tu_bt=True, may_ai="ollama"):
         X.dich(doan, model.strip(), phong_cach, nk, tu_bien_tap=tu_bt, may_ai=may_ai)
         (Path(tm) / "doan.json").write_text(json.dumps(doan, ensure_ascii=False, indent=1), encoding="utf-8")
         nk("XONG dịch lại.")
-        yield bang(doan), str(nk)
+        yield bang_dich_df(doan), str(nk)
     except Exception as e:
         nk(f"LỖI: {e}")
         yield gr.update(), str(nk)
