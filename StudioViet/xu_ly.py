@@ -85,7 +85,41 @@ def thong_tin_video(video: Path) -> dict:
 
 # ------------------------------------------------------------------ 2. nhan dang
 
+def nhan_dang_funasr(wav16: Path, cb=None) -> list[dict]:
+    """Tieng Trung pho thong: Paraformer-zh (Alibaba) chinh xac hon Whisper voi chu dong am."""
+    import torch
+    from funasr import AutoModel
+    log(cb, "Nap Paraformer-zh + VAD + dau cau + phan biet nguoi noi (lan dau tai ~1GB)...")
+    m = AutoModel(model="paraformer-zh", vad_model="fsmn-vad", punc_model="ct-punc", spk_model="cam++",
+                  device="cuda" if torch.cuda.is_available() else "cpu", disable_update=True)
+    log(cb, "Dang nhan dang loi noi (Paraformer)...")
+    kq = m.generate(input=str(wav16), batch_size_s=300, sentence_timestamp=True)
+    ds = (kq[0] if kq else {}).get("sentence_info") or []
+    doan = []
+    for i, c in enumerate(ds):
+        t = (c.get("sentence") or c.get("text") or "").strip()
+        bd = float(c.get("start", 0)) / 1000
+        kt = c.get("end")
+        kt = float(kt) / 1000 if kt is not None else (float(ds[i + 1]["start"]) / 1000 if i + 1 < len(ds) else bd + 4)
+        if t and kt > bd:
+            doan.append({"bd": round(bd, 2), "kt": round(kt, 2), "goc": t, "viet": "", "nguoi": c.get("spk")})
+    del m
+    don_vram()
+    if not doan:
+        raise RuntimeError("Paraformer khong tra ve cau nao")
+    return gop_doan(doan)
+
+
 def nhan_dang(wav16: Path, ngon_ngu: str, cb=None) -> list[dict]:
+    if ngon_ngu == "zh":
+        try:
+            return nhan_dang_funasr(wav16, cb)
+        except Exception as e:
+            log(cb, f"  (Paraformer loi, chuyen sang Whisper: {str(e)[:200]})")
+    return nhan_dang_whisper(wav16, ngon_ngu, cb)
+
+
+def nhan_dang_whisper(wav16: Path, ngon_ngu: str, cb=None) -> list[dict]:
     import torch
     from transformers import pipeline
     log(cb, "Nap Whisper large-v3-turbo (lan dau tai ~1.6GB)...")
@@ -118,7 +152,7 @@ def gop_doan(doan: list[dict], toi_thieu=1.2, toi_da=8.0) -> list[dict]:
     """Gop cac manh qua ngan lien nhau de cau dich tu nhien hon."""
     kq = []
     for d in doan:
-        if kq and (d["bd"] - kq[-1]["kt"]) < 0.3 and (kq[-1]["kt"] - kq[-1]["bd"]) < toi_thieu \
+        if kq and d.get("nguoi") == kq[-1].get("nguoi") and (d["bd"] - kq[-1]["kt"]) < 0.3 and (kq[-1]["kt"] - kq[-1]["bd"]) < toi_thieu \
                 and (d["kt"] - kq[-1]["bd"]) <= toi_da:
             kq[-1]["kt"] = d["kt"]
             kq[-1]["goc"] += (" " if re.search(r"[A-Za-z]$", kq[-1]["goc"]) else "") + d["goc"]
@@ -138,38 +172,113 @@ def ollama_co(model: str) -> bool:
         return False
 
 
-def dich_ollama(doan: list[dict], model: str, phong_cach: str, cb=None) -> None:
+def _goi_ollama(model: str, he_thong: str, noi_dung: str, nhiet=0.3) -> dict:
     import requests
-    he_thong = ("Bạn là biên dịch viên thuyết minh video chuyên nghiệp sang tiếng Việt. "
-                "Dịch tự nhiên như người Việt nói, đúng ngữ cảnh, giữ tên riêng hợp lý. "
-                f"Phong cách: {phong_cach}. Mỗi câu PHẢI ngắn hơn hoặc bằng số ký tự 'toi_da' "
-                "để đọc kịp trong thời lượng gốc; được rút gọn ý nhưng không bỏ thông tin chính. "
-                'Chỉ trả về JSON dạng {"ket_qua":[{"id":..,"viet":".."}]}.')
-    lo = 12
-    for i in range(0, len(doan), lo):
-        phan = doan[i:i + lo]
-        # gui kem 3 cau truoc de giu ngu canh
-        ngu_canh = [d["goc"] for d in doan[max(0, i - 3):i]]
-        vao = [{"id": i + j, "goc": d["goc"], "toi_da": max(8, int((d["kt"] - d["bd"]) * KY_TU_GIAY))}
-               for j, d in enumerate(phan)]
-        noi_dung = json.dumps({"ngu_canh_truoc": ngu_canh, "can_dich": vao}, ensure_ascii=False)
-        for _ in range(2):
-            try:
-                r = requests.post("http://127.0.0.1:11434/api/chat", timeout=300, json={
-                    "model": model, "stream": False, "format": "json", "think": False,
-                    "options": {"temperature": 0.3},
-                    "messages": [{"role": "system", "content": he_thong},
-                                 {"role": "user", "content": noi_dung}]})
-                r.raise_for_status()
-                txt = r.json()["message"]["content"]
-                for x in json.loads(txt).get("ket_qua", []):
-                    k = int(x["id"])
-                    if 0 <= k < len(doan):
-                        doan[k]["viet"] = str(x.get("viet", "")).strip()
+    r = requests.post("http://127.0.0.1:11434/api/chat", timeout=600, json={
+        "model": model, "stream": False, "format": "json", "think": False,
+        "options": {"temperature": nhiet, "num_ctx": 8192},
+        "messages": [{"role": "system", "content": he_thong}, {"role": "user", "content": noi_dung}]})
+    r.raise_for_status()
+    txt = r.json()["message"]["content"]
+    txt = re.sub(r"<think>.*?</think>", "", txt, flags=re.S).strip()
+    m = re.search(r"\{.*\}", txt, flags=re.S)
+    return json.loads(m.group(0) if m else txt)
+
+
+def _lay_ds_dich(j, so: int) -> dict[int, str]:
+    """Chap nhan nhieu kieu JSON model co the tra ve."""
+    ds = None
+    if isinstance(j, dict):
+        for k in ("ket_qua", "results", "translations", "data", "items", "can_dich"):
+            if isinstance(j.get(k), list):
+                ds = j[k]
                 break
-            except Exception as e:
-                log(cb, f"  (thu lai lo {i}: {e})")
-        log(cb, f"  Da dich {min(i + lo, len(doan))}/{len(doan)} cau")
+        if ds is None:
+            ds = next((v for v in j.values() if isinstance(v, list)), None)
+        if ds is None:  # dang {"0": "...", "1": "..."}
+            ds = [{"id": k, "viet": v} for k, v in j.items() if isinstance(v, str)]
+    elif isinstance(j, list):
+        ds = j
+    out = {}
+    for vt, x in enumerate(ds or []):
+        if isinstance(x, str):
+            out[vt] = x
+            continue
+        if not isinstance(x, dict):
+            continue
+        v = x.get("viet") or x.get("vi") or x.get("dich") or x.get("translation") or x.get("text") or ""
+        try:
+            k = int(x.get("id", vt))
+        except (TypeError, ValueError):
+            k = vt
+        out[k] = str(v)
+    return out
+
+
+def boi_canh(doan: list[dict], model: str, cb=None) -> dict:
+    """Luot 1: doc ca kich ban, sua loi nghe nham, chot nhan vat + cach xung ho."""
+    he_thong = ("Bạn là biên tập viên phim Trung Quốc. Văn bản dưới đây do máy nghe chép lại nên có thể SAI CHỮ "
+                "ĐỒNG ÂM (ví dụ 中日混血 bị nghe thành 终日混鞋). Hãy đọc toàn bộ, suy luận nội dung đúng. "
+                'Trả về JSON: {"tom_tat": "2-3 câu tiếng Việt", "nhan_vat": [{"ten": "...", "vai": "...", '
+                '"xung_ho": "cách xưng hô tiếng Việt phù hợp"}], "nguoi_ke": "ngôi kể và giới tính nếu đoán được", '
+                '"sua_loi": [{"id": số dòng, "dung": "câu tiếng Trung đã sửa"}]}')
+    noi_dung = "\n".join(f"{i}: {d['goc']}" for i, d in enumerate(doan))
+    try:
+        j = _goi_ollama(model, he_thong, noi_dung, 0.2)
+        log(cb, f"  Bối cảnh: {str(j.get('tom_tat', ''))[:160]}")
+        return j if isinstance(j, dict) else {}
+    except Exception as e:
+        log(cb, f"  (Bỏ qua bước bối cảnh: {e})")
+        return {}
+
+
+def dich_ollama(doan: list[dict], model: str, phong_cach: str, cb=None) -> None:
+    bc = boi_canh(doan, model, cb)
+    sua = {}
+    for x in bc.get("sua_loi", []) if isinstance(bc.get("sua_loi"), list) else []:
+        try:
+            sua[int(x["id"])] = str(x["dung"])
+        except Exception:
+            pass
+    if sua:
+        log(cb, f"  Sửa {len(sua)} câu nghe nhầm")
+    for k, v in sua.items():
+        if 0 <= k < len(doan) and v.strip():
+            doan[k]["goc"] = v.strip()
+    he_thong = ("Bạn là biên dịch viên thuyết minh video Trung -> Việt chuyên nghiệp. Dịch tự nhiên như người Việt nói, "
+                "đúng ngữ cảnh, giữ xưng hô NHẤT QUÁN theo bối cảnh đã cho. Nếu câu gốc có chữ nghe nhầm, dịch theo nghĩa "
+                f"đúng nhất. Phong cách: {phong_cach}. Mỗi câu không dài hơn 'toi_da' ký tự để đọc kịp. "
+                'Trả về JSON đúng dạng {"ket_qua":[{"id": <số>, "viet": "<câu tiếng Việt>"}]} cho MỌI id được gửi.')
+    ngu_canh = {k: bc.get(k) for k in ("tom_tat", "nhan_vat", "nguoi_ke") if bc.get(k)}
+
+    def lo_dich(ids: list[int]) -> int:
+        vao = [{"id": i, "nguoi": doan[i].get("nguoi"), "goc": doan[i]["goc"],
+                "toi_da": max(8, int((doan[i]["kt"] - doan[i]["bd"]) * KY_TU_GIAY))} for i in ids]
+        truoc = [doan[k]["viet"] or doan[k]["goc"] for k in range(max(0, ids[0] - 3), ids[0])]
+        nd = json.dumps({"boi_canh": ngu_canh, "cau_truoc": truoc, "can_dich": vao}, ensure_ascii=False)
+        kq = _lay_ds_dich(_goi_ollama(model, he_thong, nd), len(ids))
+        n = 0
+        for vt, i in enumerate(ids):  # theo id, neu model danh lai id tu 0 thi theo vi tri
+            v = kq.get(i) or (kq.get(vt) if i not in kq else "")
+            if v and v.strip():
+                doan[i]["viet"] = v.strip()
+                n += 1
+        return n
+
+    lo = 10
+    for a in range(0, len(doan), lo):
+        ids = list(range(a, min(a + lo, len(doan))))
+        try:
+            lo_dich(ids)
+        except Exception as e:
+            log(cb, f"  (lô {a}: {str(e)[:120]})")
+        thieu = [i for i in ids if not doan[i]["viet"]]
+        for i in thieu:  # thu tung cau
+            try:
+                lo_dich([i])
+            except Exception:
+                pass
+        log(cb, f"  Đã dịch {sum(1 for d in doan[:ids[-1] + 1] if d['viet'])}/{len(doan)} câu")
 
 
 def dich_opus(doan: list[dict], cb=None) -> None:
@@ -201,14 +310,18 @@ def bat_ollama():
 
 
 def dich(doan, model_ollama: str, phong_cach: str, cb=None):
-    if model_ollama and not ollama_co(model_ollama):
+    ung_vien = [m.strip() for m in model_ollama.split(",") if m.strip()] or ["qwen3:8b", "qwen3:4b"]
+    if not any(ollama_co(m) for m in ung_vien):
         bat_ollama()
-    if model_ollama and ollama_co(model_ollama):
-        log(cb, f"Dich bang Ollama ({model_ollama})...")
-        dich_ollama(doan, model_ollama, phong_cach, cb)
+    model = next((m for m in ung_vien if ollama_co(m)), None)
+    if model:
+        log(cb, f"Dịch bằng Ollama ({model})...")
+        dich_ollama(doan, model, phong_cach, cb)
     else:
-        log(cb, "Khong thay Ollama/model -> dung bo dich du phong.")
-    if any(not d["viet"] for d in doan):
+        log(cb, f"Không thấy Ollama hoặc model {ung_vien} -> dùng bộ dịch dự phòng.")
+    thieu = sum(1 for d in doan if not d["viet"])
+    if thieu:
+        log(cb, f"Còn {thieu} câu chưa dịch -> bộ dịch dự phòng opus-mt (kém hơn, nên sửa tay).")
         dich_opus(doan, cb)
     return doan
 

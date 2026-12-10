@@ -31,12 +31,13 @@ if not exist "%LOCALAPPDATA%\Programs\Ollama\ollama.exe" (
 )
 start "" /min "%OLLAMA%" serve
 timeout /t 6 >nul
-echo [..] Tai model dich qwen3:4b - khoang 2.5GB...
+echo [..] Tai model dich qwen3:8b - khoang 5GB - va qwen3:4b du phong...
+"%OLLAMA%" pull qwen3:8b
 "%OLLAMA%" pull qwen3:4b
 
 REM --- Thu vien Python (dung chung moi truong voi VieNeu) ---
 echo [..] Cai thu vien giao dien + xu ly...
-uv pip install --python "%VENV%" "transformers==4.57.6" gradio pandas openpyxl soundfile requests pyyaml tqdm einops julius lameenc dora-search sentencepiece sacremoses
+uv pip install --python "%VENV%" "transformers==4.57.6" gradio pandas openpyxl soundfile requests pyyaml tqdm einops julius lameenc dora-search sentencepiece sacremoses funasr modelscope
 uv pip install --python "%VENV%" --no-deps demucs openunmix
 if errorlevel 1 (echo [LOI] Cai thu vien that bai. & pause & exit /b 1)
 

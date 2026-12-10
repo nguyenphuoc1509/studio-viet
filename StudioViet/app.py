@@ -112,6 +112,30 @@ def buoc1(file, ngon_ngu, model, phong_cach):
         yield None, str(tm), str(nk)
 
 
+def dich_lai(df, tm, model, phong_cach):
+    """Dich lai tu cot Goc (sau khi ban sua chu Trung nghe nham)."""
+    nk = Nhat()
+    if df is None or not tm:
+        yield df, "Làm Bước 1 trước."
+        return
+    doan = []
+    for _, r in pd.DataFrame(df, columns=COT).iterrows():
+        try:
+            doan.append({"bd": float(r["Bắt đầu"]), "kt": float(r["Kết thúc"]), "goc": str(r["Gốc"] or ""), "viet": ""})
+        except (TypeError, ValueError):
+            continue
+    nk(f"Dịch lại {len(doan)} câu...")
+    yield gr.update(), str(nk)
+    try:
+        X.dich(doan, model.strip(), phong_cach, nk)
+        (Path(tm) / "doan.json").write_text(json.dumps(doan, ensure_ascii=False, indent=1), encoding="utf-8")
+        nk("XONG dịch lại.")
+        yield pd.DataFrame([[d["bd"], d["kt"], d["goc"], d["viet"]] for d in doan], columns=COT), str(nk)
+    except Exception as e:
+        nk(f"LỖI: {e}")
+        yield gr.update(), str(nk)
+
+
 def buoc2(df, tm, che_do, giong, tieng_goc, muc_nen, toc_max, gan_cung, song_ngu):
     nk = Nhat()
     if df is None or not tm:
@@ -215,12 +239,13 @@ with gr.Blocks(title="Studio Việt") as app:
                     pc = gr.Dropdown(["kể chuyện cuốn hút, giàu cảm xúc", "trẻ trung, gần gũi như nói chuyện",
                                       "trang trọng như bản tin", "hài hước, dí dỏm"],
                                      value="kể chuyện cuốn hút, giàu cảm xúc", label="Giọng văn dịch", allow_custom_value=True)
-                mdl = gr.Textbox(CH.get("model_ollama", "qwen3:4b"), label="Model dịch (Ollama)")
+                mdl = gr.Textbox(CH.get("model_ollama", "qwen3:8b, qwen3:4b"), label="Model dịch (Ollama) — dùng model đầu tiên có sẵn")
                 b1 = gr.Button("Bước 1 · Nhận dạng & dịch", variant="primary")
             with gr.Column():
                 log1 = gr.Textbox(label="Tiến trình", lines=12)
         bang_dich = gr.Dataframe(headers=COT, datatype=["number", "number", "str", "str"],
                                  interactive=True, wrap=True, label="Bản dịch (sửa trực tiếp được)")
+        b_dl = gr.Button("↻ Dịch lại từ cột Gốc (sau khi sửa chữ Trung nghe nhầm)")
         with gr.Row():
             che_do = gr.Radio(["Vietsub", "Thuyết minh", "Thuyết minh + Vietsub"],
                               value="Thuyết minh + Vietsub", label="Chế độ")
@@ -242,6 +267,7 @@ with gr.Blocks(title="Studio Việt") as app:
                 log2 = gr.Textbox(label="Tiến trình", lines=10)
                 b_tm = gr.Button("Mở thư mục dự án")
         b1.click(buoc1, [f_vid, nn, mdl, pc], [bang_dich, tm_state, log1])
+        b_dl.click(dich_lai, [bang_dich, tm_state, mdl, pc], [bang_dich, log1])
         b2.click(buoc2, [bang_dich, tm_state, che_do, gi, tg, mn, tmx, gc_, sn], [v_ra, f_srt, log2])
         b_lm.click(lambda: gr.update(choices=ds_giong()), None, gi)
         b_tm.click(mo_thu_muc, tm_state)
