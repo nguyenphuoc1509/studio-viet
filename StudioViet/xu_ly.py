@@ -213,7 +213,34 @@ def _goi_claude(model: str, he_thong: str, noi_dung: str, nhiet=0.3) -> dict:
     return json.loads(m.group(0) if m else txt)
 
 
+def claude_code_exe() -> str | None:
+    return shutil.which("claude")
+
+
+def _goi_claude_code(model: str, he_thong: str, noi_dung: str, nhiet=0.3) -> dict:
+    """Goi Claude Code (claude -p) da dang nhap bang goi Pro/Max: tinh vao han muc cua goi, khong can khoa API."""
+    exe = claude_code_exe()
+    if not exe:
+        raise RuntimeError("Chưa cài Claude Code (lệnh 'claude')")
+    ten = model.split(":", 1)[1] if ":" in model else "sonnet"
+    prompt = (he_thong + " Chỉ trả về đúng một đối tượng JSON, không thêm chữ nào khác, không dùng công cụ.\n\n"
+              + noi_dung)
+    r = subprocess.run([exe, "-p", "--output-format", "json", "--model", ten, "--max-turns", "1"],
+                       input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       timeout=900, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if r.returncode != 0:
+        raise RuntimeError(f"Claude Code lỗi: {(r.stderr or r.stdout)[-300:]}")
+    try:
+        txt = json.loads(r.stdout).get("result", "")
+    except Exception:
+        txt = r.stdout
+    m = re.search(r"\{.*\}", txt, flags=re.S)
+    return json.loads(m.group(0) if m else txt)
+
+
 def _goi(model: str, he_thong: str, noi_dung: str, nhiet=0.3) -> dict:
+    if model.startswith("claudecode"):
+        return _goi_claude_code(model, he_thong, noi_dung, nhiet)
     if model.startswith("claude"):
         return _goi_claude(model, he_thong, noi_dung, nhiet)
     return _goi_ollama(model, he_thong, noi_dung, nhiet)
@@ -406,7 +433,12 @@ def bien_tap(doan: list[dict], model: str, cb=None) -> None:
 
 def dich(doan, model_ollama: str, phong_cach: str, cb=None, tu_bien_tap: bool = True, may_ai: str = "ollama"):
     model = None
-    if may_ai.startswith("claude"):
+    if may_ai.startswith("claudecode"):
+        if claude_code_exe():
+            model = may_ai
+        else:
+            log(cb, "Chưa cài Claude Code -> dùng Ollama trên máy.")
+    elif may_ai.startswith("claude"):
         if khoa_claude():
             model = may_ai
         else:
@@ -418,6 +450,8 @@ def dich(doan, model_ollama: str, phong_cach: str, cb=None, tu_bien_tap: bool = 
         model = next((m for m in ung_vien if ollama_co(m)), None)
     if model:
         log(cb, f"Dịch bằng {'Claude' if model.startswith('claude') else 'Ollama'} ({model})...")
+        if model.startswith("claudecode"):
+            log(cb, "  (Claude Code tính vào hạn mức gói Pro; video dài có thể dùng nhiều lượt)")
         dich_ollama(doan, model, phong_cach, cb)
     else:
         log(cb, f"Không thấy Ollama hoặc model {ung_vien} -> dùng bộ dịch dự phòng.")

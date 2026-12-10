@@ -87,6 +87,8 @@ class Nhat:
 
 
 MAY_AI = [("Ollama trên máy (miễn phí, offline)", "ollama"),
+          ("Claude Code · Sonnet (gói Pro, không cần khóa)", "claudecode:sonnet"),
+          ("Claude Code · Opus (gói Pro, tốn hạn mức hơn)", "claudecode:opus"),
           ("Claude Sonnet 5.5 (API, nhanh, rẻ hơn)", "claude-sonnet-5-5"),
           ("Claude Opus 5.5 (API, tốt nhất)", "claude-opus-5-5")]
 
@@ -258,9 +260,9 @@ with gr.Blocks(title="Studio Việt") as app:
                                      value="kể chuyện cuốn hút, giàu cảm xúc", label="Giọng văn dịch", allow_custom_value=True)
                 mdl = gr.Textbox(CH.get("model_ollama", "qwen3:8b, qwen3:4b"), label="Model dịch (Ollama) — dùng model đầu tiên có sẵn")
                 with gr.Row():
-                    ai = gr.Dropdown(MAY_AI, value="claude-sonnet-5-5" if X.khoa_claude() else "ollama",
+                    ai = gr.Dropdown(MAY_AI, value="claudecode:sonnet" if X.claude_code_exe() else ("claude-sonnet-5-5" if X.khoa_claude() else "ollama"),
                                      label="AI dịch & biên tập")
-                    khoa = gr.Textbox(type="password", label="Khóa API Claude (console.anthropic.com)",
+                    khoa = gr.Textbox(type="password", label="Khóa API Claude (chỉ cần nếu chọn bản API)",
                                       placeholder="sk-ant-... (đã lưu)" if X.khoa_claude() else "sk-ant-...")
                     b_khoa = gr.Button("Lưu khóa", scale=0)
                 tt_khoa = gr.Markdown("")
