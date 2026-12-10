@@ -274,6 +274,111 @@ def gop_doan(doan: list[dict], toi_thieu=1.2, toi_da=8.0) -> list[dict]:
             kq.append(dict(d))
     return kq
 
+# ------------------------------------------------------------------ 2b. doc phu de cung (OCR)
+
+def _ocr_engine():
+    try:
+        from rapidocr_onnxruntime import RapidOCR
+        eng = RapidOCR()
+
+        def doc(p):
+            kq, _ = eng(str(p))
+            return [(b, t, float(sc)) for b, t, sc in (kq or [])]
+        return doc
+    except ImportError:
+        from rapidocr import RapidOCR
+        eng = RapidOCR()
+
+        def doc(p):
+            o = eng(str(p))
+            if o is None or getattr(o, "boxes", None) is None:
+                return []
+            return [(b, t, float(sc)) for b, t, sc in zip(o.boxes, o.txts, o.scores)]
+        return doc
+
+
+def _hop_ngon_ngu(t: str, nn: str) -> bool:
+    if nn in ("zh", "ja"):
+        return bool(re.search(r"[\u4e00-\u9fff\u3040-\u30ff]", t))
+    if nn == "ko":
+        return bool(re.search(r"[\uac00-\ud7af]", t))
+    return bool(re.search(r"[A-Za-z]{2,}", t))
+
+
+def doc_phu_de(video: Path, tm: Path, nn: str = "zh", tren: float = 0.62, duoi: float = 0.98,
+               fps: int = 5, cb=None) -> list[dict]:
+    """Doc phu de in san tren hinh: cat vung phu de, OCR tung khung, gop khung giong nhau thanh cau."""
+    from collections import Counter
+    from difflib import SequenceMatcher
+    info = thong_tin_video(video)
+    W, H = info["w"], info["h"]
+    y0 = int(H * tren) // 2 * 2
+    hb = max(2, int(H * (duoi - tren)) // 2 * 2)
+    rong = min(W, 960)
+    he_so = rong / W
+    tm_k = tm / "khung_sub"
+    if tm_k.exists():
+        shutil.rmtree(tm_k)
+    tm_k.mkdir()
+    log(cb, f"Cắt vùng phụ đề ({int(tren * 100)}%–{int(duoi * 100)}% chiều cao), {fps} khung/giây...")
+    chay([ffmpeg(), "-y", "-i", str(video), "-vf", f"fps={fps},crop={W}:{hb}:0:{y0},scale={rong}:-2",
+          "-q:v", "3", str(tm_k / "%06d.jpg")])
+    ds = sorted(tm_k.glob("*.jpg"))
+    log(cb, f"Đọc chữ {len(ds)} khung hình (RapidOCR)...")
+    doc = _ocr_engine()
+    khung = []  # (thoi gian, chu, hop chua chu theo toa do goc)
+    for i, p in enumerate(ds):
+        muc = [(b, t.strip(), sc) for b, t, sc in doc(p) if sc >= 0.6 and t.strip() and _hop_ngon_ngu(t, nn)]
+        muc.sort(key=lambda m: (round(min(pt[1] for pt in m[0]) / 20), min(pt[0] for pt in m[0])))
+        noi = "" if nn in ("zh", "ja") else " "
+        chu = noi.join(m[1] for m in muc)
+        hop = None
+        if muc:
+            xs = [pt[0] for m in muc for pt in m[0]]
+            ys = [pt[1] for m in muc for pt in m[0]]
+            hop = (min(xs) / he_so, y0 + min(ys) / he_so, max(xs) / he_so, y0 + max(ys) / he_so)
+        khung.append((i / fps, chu, hop))
+        if (i + 1) % 100 == 0:
+            log(cb, f"  {i + 1}/{len(ds)} khung")
+    shutil.rmtree(tm_k, ignore_errors=True)
+
+    # gop khung lien tiep co chu giong nhau
+    doan, cur = [], None
+    giong = lambda a, b: SequenceMatcher(None, a, b).ratio() >= 0.7
+    for t, chu, _ in khung:
+        if chu and cur and giong(chu, cur["mau"]):
+            cur["kt"] = t + 1 / fps
+            cur["bien"][chu] += 1
+        else:
+            if cur:
+                doan.append(cur)
+            cur = {"bd": t, "kt": t + 1 / fps, "mau": chu, "bien": Counter({chu: 1})} if chu else None
+    if cur:
+        doan.append(cur)
+    kq = []
+    for d in doan:
+        if d["kt"] - d["bd"] < 0.35:
+            continue
+        chu = d["bien"].most_common(1)[0][0]
+        if kq and kq[-1]["goc"] == chu and d["bd"] - kq[-1]["kt"] < 0.5:  # chu chop/nhap nhay
+            kq[-1]["kt"] = round(d["kt"], 2)
+            continue
+        kq.append({"bd": round(d["bd"], 2), "kt": round(d["kt"], 2), "goc": chu, "viet": ""})
+
+    # vung chu goc (de che o buoc 2)
+    hops = [h for _, _, h in khung if h]
+    if hops:
+        x0 = max(0, min(h[0] for h in hops) - 16)
+        x1 = min(W, max(h[2] for h in hops) + 16)
+        yy0 = max(0, min(h[1] for h in hops) - 12)
+        yy1 = min(H, max(h[3] for h in hops) + 12)
+        vung = {"x": int(x0) // 2 * 2, "y": int(yy0) // 2 * 2,
+                "w": int(x1 - x0) // 2 * 2, "h": int(yy1 - yy0) // 2 * 2, "W": W, "H": H}
+        (tm / "vung_sub.json").write_text(json.dumps(vung), encoding="utf-8")
+    log(cb, f"Đọc được {len(kq)} câu phụ đề.")
+    return kq
+
+
 # ------------------------------------------------------------------ 3. dich
 
 def ollama_co(model: str) -> bool:
@@ -735,23 +840,37 @@ def tron(giong: np.ndarray | None, nen: np.ndarray, muc_nen_db: float) -> np.nda
     return out
 
 
-def xuat_video(video: Path, am: Path, srt: Path | None, ra: Path, info: dict, cb=None):
+def xuat_video(video: Path, am: Path, srt: Path | None, ra: Path, info: dict, cb=None, vung: dict | None = None):
     doc = info["h"] > info["w"]
-    vf = []
+    loc = []
+    if vung:
+        x, y, w, h = vung["x"], vung["y"], vung["w"], vung["h"]
+        lr, cr = max(1, min(18, h // 2 - 1)), max(1, min(9, h // 4 - 1))
+        loc.append(f"[0:v]crop={w}:{h}:{x}:{y},boxblur=lr={lr}:lp=4:cr={cr}:cp=4[mo];[0:v][mo]overlay={x}:{y},"
+                   f"drawbox=x={x}:y={y}:w={w}:h={h}:color=black@0.35:t=fill")
     if srt is not None:
         co = 10 if doc else 17
         le = 60 if doc else 25
+        if vung:  # dat phu de Viet vao giua vung chu goc
+            le = max(4, int((info["h"] - (vung["y"] + vung["h"])) * 288 / info["h"]) + 2)
         style = (f"FontName=Arial,FontSize={co},PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,"
                  f"BorderStyle=1,Outline=1.6,Shadow=0.6,Bold=1,MarginV={le}")
-        vf = ["-vf", f"subtitles={srt.name}:force_style='{style}'"]
-    co_so = [ffmpeg(), "-y", "-i", str(video), "-i", str(am), "-map", "0:v:0", "-map", "1:a:0"]
+        sub = f"subtitles={srt.name}:force_style='{style}'"
+        loc.append(sub if not loc else sub)
+    co_so = [ffmpeg(), "-y", "-i", str(video), "-i", str(am)]
     duoi = ["-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(ra)]
-    if not vf:
-        chay(co_so + ["-c:v", "copy"] + duoi)
+    if not loc:
+        chay(co_so + ["-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy"] + duoi)
         return
-    log(cb, "Gan phu de + xuat video (NVENC)...")
+    if vung:
+        do_thi = ",".join(loc) + "[v]"
+        bo_loc = ["-filter_complex", do_thi, "-map", "[v]", "-map", "1:a:0"]
+    else:
+        bo_loc = ["-vf", loc[0], "-map", "0:v:0", "-map", "1:a:0"]
+    log(cb, "Xuất video" + (" (che phụ đề gốc)" if vung else "") + " bằng NVENC...")
+    thu_muc = srt.parent if srt is not None else ra.parent
     try:
-        chay(co_so + vf + ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "21"] + duoi, cwd=srt.parent)
+        chay(co_so + bo_loc + ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "21"] + duoi, cwd=thu_muc)
     except RuntimeError:
-        log(cb, "  NVENC khong dung duoc -> dung libx264 (cham hon)")
-        chay(co_so + vf + ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"] + duoi, cwd=srt.parent)
+        log(cb, "  NVENC không dùng được -> dùng libx264 (chậm hơn)")
+        chay(co_so + bo_loc + ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"] + duoi, cwd=thu_muc)

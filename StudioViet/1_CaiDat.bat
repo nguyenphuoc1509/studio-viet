@@ -40,6 +40,9 @@ echo [..] Cai thu vien giao dien + xu ly...
 uv pip install --python "%VENV%" "transformers==4.57.6" gradio pandas openpyxl soundfile requests pyyaml tqdm einops julius lameenc dora-search sentencepiece sacremoses funasr modelscope
 uv pip install --python "%VENV%" --no-deps demucs openunmix
 if errorlevel 1 (echo [LOI] Cai thu vien that bai. & pause & exit /b 1)
+uv pip install --python "%VENV%" --no-deps rapidocr_onnxruntime
+uv pip install --python "%VENV%" pyclipper shapely six opencv-python-headless
+"%VENV%\Scripts\python.exe" -c "import onnxruntime" 2>nul || uv pip install --python "%VENV%" onnxruntime
 
 if not exist "%~dp0..\SanDeTai-TQ\.venv" (
   echo.
