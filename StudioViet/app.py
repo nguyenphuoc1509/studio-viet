@@ -101,7 +101,7 @@ def luu_khoa(k):
     return "Đã lưu khóa vào máy (khoa_claude.txt, không đưa lên GitHub)."
 
 
-def buoc1(file, ngon_ngu, model, phong_cach, tu_bt=True, may_ai="ollama"):
+def buoc1(file, ngon_ngu, model, phong_cach, tu_bt=True, may_ai="ollama", phu=None):
     nk = Nhat()
     if not file:
         yield None, None, "Chọn file video trước."
@@ -121,7 +121,7 @@ def buoc1(file, ngon_ngu, model, phong_cach, tu_bt=True, may_ai="ollama"):
                 X.tach_am(video, tm / "am16k.wav", X.SR_ASR, 1)
                 t0 = time.time()
                 nk("Nhận dạng lời nói...")
-                d = X.nhan_dang(tm / "am16k.wav", ngon_ngu, nk)
+                d = X.nhan_dang(tm / "am16k.wav", ngon_ngu, nk, phu=phu)
                 nk(f"Nhận dạng xong {len(d)} câu ({time.time() - t0:.0f}s). Đang dịch...")
                 X.dich(d, model.strip(), phong_cach, nk, tu_bien_tap=tu_bt, may_ai=may_ai)
                 kq["doan"] = d
@@ -266,8 +266,12 @@ with gr.Blocks(title="Studio Việt") as app:
             with gr.Column():
                 f_vid = gr.File(label="File video trên máy", file_types=["video"])
                 with gr.Row():
-                    nn = gr.Dropdown([("Tiếng Trung", "zh"), ("Trung + tiếng khác (Nhật, Hàn, Anh…)", "zh+"), ("Tiếng Anh", "en"), ("Tiếng Nhật", "ja"),
-                                      ("Tiếng Hàn", "ko"), ("Tự nhận", "auto")], value="zh", label="Ngôn ngữ gốc")
+                    nn = gr.Dropdown([("Tiếng Trung", "zh"), ("Tiếng Anh", "en"), ("Tiếng Nhật", "ja"),
+                                      ("Tiếng Hàn", "ko"), ("Tự nhận", "auto")], value="zh", label="Ngôn ngữ chính")
+                    nn_phu = gr.Dropdown([("Tiếng Nhật", "ja"), ("Tiếng Hàn", "ko"), ("Tiếng Anh", "en"),
+                                          ("Tiếng Trung", "zh"), ("Tiếng Quảng Đông", "yue"), ("Tiếng Thái", "th")],
+                                         value=[], multiselect=True,
+                                         label="Ngôn ngữ phụ (để trống nếu video chỉ 1 thứ tiếng)")
                     pc = gr.Dropdown(["kể chuyện cuốn hút, giàu cảm xúc", "trẻ trung, gần gũi như nói chuyện",
                                       "trang trọng như bản tin", "hài hước, dí dỏm"],
                                      value="kể chuyện cuốn hút, giàu cảm xúc", label="Giọng văn dịch", allow_custom_value=True)
@@ -306,7 +310,7 @@ with gr.Blocks(title="Studio Việt") as app:
                 f_srt = gr.File(label="Phụ đề .srt")
                 log2 = gr.Textbox(label="Tiến trình", lines=10)
                 b_tm = gr.Button("Mở thư mục dự án")
-        b1.click(buoc1, [f_vid, nn, mdl, pc, tu_bt, ai], [bang_dich, tm_state, log1])
+        b1.click(buoc1, [f_vid, nn, mdl, pc, tu_bt, ai, nn_phu], [bang_dich, tm_state, log1])
         b_khoa.click(luu_khoa, khoa, tt_khoa)
         b_dl.click(dich_lai, [bang_dich, tm_state, mdl, pc, tu_bt, ai], [bang_dich, log1])
         b2.click(buoc2, [bang_dich, tm_state, che_do, gi, tg, mn, tmx, gc_, sn], [v_ra, f_srt, log2])

@@ -137,9 +137,13 @@ def nhan_dang_funasr(wav16: Path, cb=None, gioi_han_giay: int = 1800, im_lang_gi
 TEN_NN = {"zh": "Trung", "ja": "Nhật", "ko": "Hàn", "en": "Anh", "yue": "Quảng Đông", "th": "Thái", "vi": "Việt"}
 
 
-def nhan_dang(wav16: Path, ngon_ngu: str, cb=None) -> list[dict]:
-    hon_hop = ngon_ngu.endswith("+")
+def nhan_dang(wav16: Path, ngon_ngu: str, cb=None, phu=None) -> list[dict]:
+    """ngon_ngu: ngon ngu chinh. phu: danh sach ngon ngu phu co trong video (rong = chi 1 thu tieng)."""
     chinh = ngon_ngu.rstrip("+")
+    phu = [x for x in (phu or []) if x and x != chinh]
+    if ngon_ngu.endswith("+") and not phu:  # tuong thich lua chon cu
+        phu = ["ja", "ko", "en"]
+    hon_hop = bool(phu)
     doan = None
     if chinh == "zh":
         try:
@@ -149,7 +153,7 @@ def nhan_dang(wav16: Path, ngon_ngu: str, cb=None) -> list[dict]:
     if doan is None:
         doan = nhan_dang_whisper(wav16, chinh, cb)
     if hon_hop:
-        doan = sua_da_ngon_ngu(wav16, doan, chinh, cb)
+        doan = sua_da_ngon_ngu(wav16, doan, chinh, cb, cho_phep=set(phu))
     return doan
 
 
@@ -164,12 +168,14 @@ def _vung_co_tieng(a: np.ndarray, bd: float, kt: float, nguong: float) -> float:
     return float(np.mean(e > nguong))
 
 
-def sua_da_ngon_ngu(wav16: Path, doan: list[dict], chinh: str, cb=None) -> list[dict]:
+def sua_da_ngon_ngu(wav16: Path, doan: list[dict], chinh: str, cb=None, cho_phep: set | None = None) -> list[dict]:
     """Video lan nhieu thu tieng: kiem tra ngon ngu tung cau bang Whisper, nghe lai cau khong phai ngon ngu chinh,
     va do cac khoang co tieng noi bi bo sot."""
     import torch
     from transformers import WhisperForConditionalGeneration, WhisperProcessor
-    log(cb, "Kiểm tra ngôn ngữ từng câu (video lẫn nhiều thứ tiếng)...")
+    phu_ten = ", ".join(TEN_NN.get(x, x) for x in sorted(cho_phep or [])) or "mọi thứ tiếng"
+    log(cb, f"Kiểm tra câu nào là tiếng {phu_ten}...")
+    hop_le = lambda nn: bool(nn) and nn != chinh and (not cho_phep or nn in cho_phep)
     gpu = torch.cuda.is_available()
     ten = "openai/whisper-large-v3-turbo"
     kieu = torch.float16 if gpu else torch.float32
@@ -192,7 +198,7 @@ def sua_da_ngon_ngu(wav16: Path, doan: list[dict], chinh: str, cb=None) -> list[
     doi = 0
     for d in doan:
         nn, txt = nghe(d["bd"], d["kt"])
-        if nn and nn != chinh and txt:
+        if hop_le(nn) and txt:
             d["goc"] = f"[{TEN_NN.get(nn, nn)}] {txt}"
             d["ngon_ngu"] = nn
             doi += 1
@@ -215,8 +221,8 @@ def sua_da_ngon_ngu(wav16: Path, doan: list[dict], chinh: str, cb=None) -> list[
                 if co.size:
                     vb, vk = t + max(co[0] * 0.03 - 0.1, 0), t + min((co[-1] + 1) * 0.03 + 0.15, cuoi - t)
                     nn, txt = nghe(vb, vk)
-                    if txt and len(txt) > 1 and vk - vb >= 0.4:
-                        nhan = f"[{TEN_NN.get(nn, nn)}] " if nn and nn != chinh else ""
+                    if txt and len(txt) > 1 and vk - vb >= 0.4 and (nn == chinh or hop_le(nn)):
+                        nhan = f"[{TEN_NN.get(nn, nn)}] " if hop_le(nn) else ""
                         them.append({"bd": round(float(vb), 2), "kt": round(float(vk), 2), "goc": nhan + txt, "viet": "",
                                      "ngon_ngu": nn or chinh})
             t = cuoi
