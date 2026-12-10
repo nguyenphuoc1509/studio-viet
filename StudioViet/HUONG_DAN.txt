@@ -19,6 +19,11 @@ Mở phần mềm: 2_MoStudio.bat -> trình duyệt mở http://127.0.0.1:7861
                    Đăng nhập được lưu cho các lần sau và dùng chung với
                    khung xem ở mục Đề tài hot. Ô địa chỉ: dán link hoặc gõ
                    từ khóa rồi Enter để tìm.
+                   Hàng "Tìm nhanh": bấm một ngách để xem video Douyin
+                   của ngách đó (sửa trong desktop\ngach.json: "ten" = tên
+                   hiện, "tu" = từ khóa tiếng Trung).
+                   Nút "🔗 Lấy link": chép link video đang xem vào
+                   clipboard và lưu vào mục Đã lưu.
   ▭ Thuyết minh  : công cụ thuyết minh & vietsub (tự khởi động).
   ☆ Đã lưu       : link video và đề tài đã lưu, đổi trạng thái (Mới -> Đang viết ->
                    Đã làm), ghi chú góc nhìn, xuất CSV.
@@ -69,9 +74,3 @@ LƯU Ý BẢN QUYỀN
   Chỉ dùng cho video của bạn, video đã xin phép/mua bản quyền, hoặc có
   giấy phép cho dùng lại. Ghi "Giọng đọc AI" khi dùng giọng clone mô phỏng
   người thật (Luật AI, hiệu lực 1/3/2026).
-
-                   Hàng "Tìm nhanh": bấm một ngách để xem video Douyin
-                   của ngách đó (sửa trong desktop\ngach.json: "ten" = tên
-                   hiện, "tu" = từ khóa tiếng Trung).
-                   Nút "🔗 Lấy link": chép link video đang xem vào
-                   clipboard và lưu vào mục Đã lưu.
