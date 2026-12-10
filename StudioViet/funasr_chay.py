@@ -3,7 +3,12 @@
 import json
 import sys
 
-wav, ra = sys.argv[1], sys.argv[2]
+from pathlib import Path
+
+CHI_TAI = "--chi-tai" in sys.argv
+CO = Path(__file__).resolve().parent / ".funasr_ok"
+if not CHI_TAI:
+    wav, ra = sys.argv[1], sys.argv[2]
 print("Nạp thư viện FunASR...", flush=True)
 import torch
 from funasr import AutoModel
@@ -12,6 +17,10 @@ thiet_bi = "cuda" if torch.cuda.is_available() else "cpu"
 print(f"Nạp model Paraformer-zh trên {thiet_bi} (lần đầu tải ~1GB từ ModelScope)...", flush=True)
 m = AutoModel(model="paraformer-zh", vad_model="fsmn-vad", punc_model="ct-punc", spk_model="cam++",
               device=thiet_bi, disable_update=True)
+CO.write_text("ok", encoding="utf-8")
+if CHI_TAI:
+    print("ĐÃ TẢI XONG model tiếng Trung. Từ giờ Studio Việt dùng Paraformer.", flush=True)
+    sys.exit(0)
 print("Nạp xong, đang nhận dạng...", flush=True)
 kq = m.generate(input=wav, batch_size_s=300, sentence_timestamp=True)
 ds = (kq[0] if kq else {}).get("sentence_info") or []

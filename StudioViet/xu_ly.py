@@ -94,29 +94,36 @@ def thong_tin_video(video: Path) -> dict:
 
 # ------------------------------------------------------------------ 2. nhan dang
 
-def nhan_dang_funasr(wav16: Path, cb=None, gioi_han_giay: int = 900) -> list[dict]:
-    """Paraformer-zh chay trong tien trinh rieng, co gioi han thoi gian; qua han -> nem loi de chuyen Whisper."""
+def nhan_dang_funasr(wav16: Path, cb=None, gioi_han_giay: int = 1800, im_lang_giay: int = 300) -> list[dict]:
+    """Paraformer-zh chay trong tien trinh rieng. Chi dung khi model da tai xong (6_TaiModelTiengTrung.bat)."""
     import time
+    if not (GOC / ".funasr_ok").exists():
+        raise RuntimeError("chưa tải model Paraformer — chạy 6_TaiModelTiengTrung.bat một lần (tải nền, không giới hạn thời gian)")
     ra = wav16.with_name("funasr.json")
     p = subprocess.Popen([sys.executable, "-u", str(GOC / "funasr_chay.py"), str(wav16), str(ra)],
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                          errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     import threading
     dong_cuoi = []
+    moc = {"t": time.time()}
 
     def doc():
         for d in p.stdout:
             d = d.rstrip()
-            if d:
-                dong_cuoi.append(d)
-                if not d.startswith(("WARNING", "  0%", "rtf_avg")) and len(d) < 200:
-                    log(cb, "  " + d)
+            if not d:
+                continue
+            dong_cuoi.append(d)
+            moc["t"] = time.time()
+            if "%|" in d or "\x1b" in d or "it/s" in d or "B/s" in d or d.startswith(("WARNING", "rtf_avg")):
+                continue  # bo thanh tien trinh lap lai
+            if len(d) < 200:
+                log(cb, "  " + d)
     threading.Thread(target=doc, daemon=True).start()
     t0 = time.time()
     while p.poll() is None:
-        if time.time() - t0 > gioi_han_giay:
+        if time.time() - t0 > gioi_han_giay or time.time() - moc["t"] > im_lang_giay:
             p.kill()
-            raise RuntimeError(f"Paraformer quá {gioi_han_giay // 60} phút (có thể do tải model chậm)")
+            raise RuntimeError("Paraformer chạy quá lâu hoặc không phản hồi")
         time.sleep(1)
     if p.returncode != 0 or not ra.exists():
         raise RuntimeError("Paraformer lỗi: " + " | ".join(dong_cuoi[-3:])[:300])
