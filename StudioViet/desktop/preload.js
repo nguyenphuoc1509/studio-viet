@@ -13,5 +13,7 @@ contextBridge.exposeInMainWorld('api', {
   },
   openExternal: (u) => ipcRenderer.invoke('open:external', u),
   openFolder: (w) => ipcRenderer.invoke('open:folder', w),
+  getNiches: () => ipcRenderer.invoke('ngach:get'),
+  copy: (t) => ipcRenderer.invoke('clip:write', t),
   log: (m) => ipcRenderer.send('log:ui', String(m)),
 });

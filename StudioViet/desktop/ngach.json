@@ -1,0 +1,42 @@
+[
+ {
+  "ten": "Đời sống nông thôn",
+  "tu": "农村生活"
+ },
+ {
+  "ten": "Ẩm thực",
+  "tu": "美食制作"
+ },
+ {
+  "ten": "Xây nhà / cải tạo",
+  "tu": "自建房 装修改造"
+ },
+ {
+  "ten": "Hài hước",
+  "tu": "搞笑视频"
+ },
+ {
+  "ten": "Kiến thức / khoa học",
+  "tu": "科普知识"
+ },
+ {
+  "ten": "Lịch sử",
+  "tu": "历史故事"
+ },
+ {
+  "ten": "Kinh tế / làm giàu",
+  "tu": "商业思维 赚钱"
+ },
+ {
+  "ten": "Công nghệ / AI",
+  "tu": "黑科技 AI"
+ },
+ {
+  "ten": "Thủ công / sửa chữa",
+  "tu": "手工制作 修复"
+ },
+ {
+  "ten": "Động vật",
+  "tu": "萌宠 动物"
+ }
+]

@@ -70,6 +70,10 @@ main{position:relative;overflow:hidden}
 webview,.wv{flex:1;width:100%;border:0;background:#fff}
 .ph{flex:1;display:grid;place-items:center;color:var(--mute);background:var(--bg);text-align:center;padding:30px}
 .ph svg{width:56px;height:56px;color:#3a4252;margin-bottom:10px}
+.nbar{display:flex;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--bg);overflow-x:auto;white-space:nowrap}
+.nchip{border:1px solid var(--line);background:var(--panel2);border-radius:20px;padding:5px 12px;cursor:pointer;font-size:12.5px}
+.nchip:hover{border-color:var(--accent);color:#fff}
+.btn.link{background:#0e3b3a;border-color:#155e5b;color:#7df3ee}
 /* ideas */
 .tablewrap{flex:1;overflow:auto;padding:14px 18px}
 table{width:100%;border-collapse:collapse}
@@ -101,7 +105,7 @@ td .inp{padding:5px 8px;border-radius:8px;width:100%}
     <button class="nav-btn" data-page="studio" title="Thuyết minh & Vietsub">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 13h4M12 13h6M6 16h8"/></svg>Thuyết minh</button>
     <button class="nav-btn" data-page="ideas" title="Ý tưởng đã lưu">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>Ý tưởng</button>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>Đã lưu</button>
     <div class="spacer"></div>
     <button class="nav-btn" id="btnFolder" title="Mở thư mục dự án">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Dự án</button>
@@ -138,7 +142,8 @@ td .inp{padding:5px 8px;border-radius:8px;width:100%}
             <button class="btn sm" id="pvDouyin" disabled>Tìm trên Douyin</button>
             <button class="btn sm" id="pvBili" disabled>Bilibili</button>
             <button class="btn sm" id="pvOrig" disabled>Trang gốc</button>
-            <button class="btn sm pri" id="pvSave" disabled>★ Lưu ý tưởng</button>
+            <button class="btn sm link" id="pvLink" disabled>🔗 Lấy link</button>
+            <button class="btn sm pri" id="pvSave" disabled>★ Lưu đề tài</button>
           </div>
           <div class="ph" id="pvPh"><div>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/></svg>
@@ -159,8 +164,10 @@ td .inp{padding:5px 8px;border-radius:8px;width:100%}
         <button class="btn sm" id="dyHome">Trang chủ</button>
         <button class="btn sm" id="dyHot">Bảng hot</button>
         <input class="inp url" id="dyUrl" placeholder="Dán link hoặc gõ từ khóa để tìm trên Douyin rồi Enter">
+        <button class="btn sm link" id="dyLink" title="Chép link trang/video đang xem và lưu lại">🔗 Lấy link</button>
         <button class="btn sm" id="dyExt" title="Mở bằng trình duyệt ngoài">↗</button>
       </div>
+      <div class="nbar" id="nbar"></div>
       <webview id="dy" class="wv" partition="persist:douyin" allowpopups></webview>
     </section>
 
@@ -180,17 +187,17 @@ td .inp{padding:5px 8px;border-radius:8px;width:100%}
     <!-- ============ Y TUONG ============ -->
     <section class="page" id="p-ideas">
       <div class="head">
-        <h1>Ý tưởng đã lưu</h1>
+        <h1>Video & đề tài đã lưu</h1>
         <div class="stats" id="ideaStats"></div>
         <div class="grow"></div>
         <button class="btn" id="btnCsv">Xuất CSV</button>
       </div>
       <div class="tablewrap">
         <table>
-          <thead><tr><th style="width:92px">Ngày</th><th style="width:150px">Trạng thái</th><th>Đề tài</th><th style="width:28%">Ghi chú</th><th style="width:130px"></th></tr></thead>
+          <thead><tr><th style="width:92px">Ngày</th><th style="width:150px">Trạng thái</th><th>Video / đề tài</th><th style="width:28%">Ghi chú</th><th style="width:130px"></th></tr></thead>
           <tbody id="ideaBody"></tbody>
         </table>
-        <div class="empty" id="ideaEmpty"><b>Chưa có ý tưởng nào</b>Ở tab Đề tài hot, chọn đề tài và bấm ★ Lưu ý tưởng.</div>
+        <div class="empty" id="ideaEmpty"><b>Chưa lưu gì</b>Bấm 🔗 Lấy link khi đang xem video Douyin, hoặc ★ Lưu đề tài ở tab Đề tài hot.</div>
       </div>
     </section>
   </main>
@@ -210,7 +217,7 @@ const svApi = window.api;
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const toast = (m) => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2200); };
 const PLAT_COLOR = { Douyin: '#fe2c55', Kuaishou: '#ff7a00', Bilibili: '#00a1d6', Weibo: '#e6162d', Zhihu: '#0084ff', Baidu: '#2932e1', Toutiao: '#f04142' };
-const STATUS = ['Mới', 'Đang nghiên cứu', 'Đang viết', 'Đã làm', 'Bỏ'];
+const STATUS = ['Mới', 'Đang xem xét', 'Đang làm', 'Đã làm', 'Bỏ'];
 
 function hotNum(h) {
   const n = Number(h);
@@ -271,7 +278,7 @@ $('#list').onclick = (e) => {
   const c = e.target.closest('.card'); if (!c) return;
   cur = view[+c.dataset.i]; render(); preview(cur.url);
   $('#pvTitle').textContent = cur.vi || cur.zh;
-  ['#pvDouyin', '#pvBili', '#pvOrig', '#pvSave'].forEach((s) => $(s).disabled = false);
+  ['#pvDouyin', '#pvBili', '#pvOrig', '#pvSave', '#pvLink'].forEach((s) => $(s).disabled = false);
 };
 function preview(url) { $('#pvPh').style.display = 'none'; const w = $('#pv'); w.style.display = 'flex'; w.src = url; }
 const kw = () => encodeURIComponent(cur.zh);
@@ -283,7 +290,7 @@ $('#pvFwd').onclick = () => { try { $('#pv').goForward(); } catch (_) {} };
 $('#pvReload').onclick = () => { try { $('#pv').reload(); } catch (_) {} };
 $('#pvSave').onclick = async () => {
   await svApi.ideas.save({ vi: cur.vi, zh: cur.zh, nen_tang: cur.nen_tang, chu_de: cur.chu_de, url: cur.url, trang_thai: 'Mới', ghi_chu: '' });
-  toast('Đã lưu vào Ý tưởng');
+  toast('Đã lưu vào mục Đã lưu');
 };
 ['#q', '#fTopic', '#fPlat', '#fNew', '#fSort'].forEach((s) => $(s).addEventListener('input', render));
 
@@ -314,6 +321,41 @@ $('#dyUrl').onkeydown = (e) => {
 };
 dy.addEventListener('did-navigate', (e) => $('#dyUrl').value = e.url);
 dy.addEventListener('did-navigate-in-page', (e) => $('#dyUrl').value = e.url);
+
+/* ---------- lay link + ngach ---------- */
+function linkSach(u) {
+  try {
+    const x = new URL(u);
+    const id = x.searchParams.get('modal_id') || x.searchParams.get('vid');
+    if (/douyin\.com$/.test(x.hostname) && id) return 'https://www.douyin.com/video/' + id;
+    return u;
+  } catch (_) { return u; }
+}
+function nenTang(u) {
+  const h = (() => { try { return new URL(u).hostname; } catch (_) { return ''; } })();
+  return /douyin/.test(h) ? 'Douyin' : /kuaishou/.test(h) ? 'Kuaishou' : /bilibili/.test(h) ? 'Bilibili' : /weibo/.test(h) ? 'Weibo' : h;
+}
+async function layLink(wv) {
+  let u; try { u = wv.getURL(); } catch (_) { return toast('Chưa mở trang nào'); }
+  if (!u || u === 'about:blank') return toast('Chưa mở trang nào');
+  u = linkSach(u);
+  const ten = (wv.getTitle() || '').replace(/\s*[-|]\s*抖音.*$/, '').trim();
+  await svApi.copy(u);
+  const ds = await svApi.ideas.list();
+  if (!ds.some((x) => x.url === u)) await svApi.ideas.save({ vi: ten || u, zh: '', nen_tang: nenTang(u), chu_de: [], url: u, trang_thai: 'Mới', ghi_chu: '' });
+  toast('Đã chép link và lưu: ' + u);
+}
+$('#dyLink').onclick = () => layLink(dy);
+$('#pvLink').onclick = () => layLink($('#pv'));
+svApi.getNiches().then((ds) => {
+  $('#nbar').innerHTML = '<span class="sub" style="align-self:center;margin-right:4px">Tìm nhanh:</span>' +
+    ds.map((n, i) => `<button class="nchip" data-i="${i}" title="${esc(n.tu)}">${esc(n.ten)}</button>`).join('');
+  $('#nbar').onclick = (e) => {
+    const b = e.target.closest('.nchip'); if (!b) return;
+    if (!loaded.dy) loaded.dy = 1;
+    dy.src = 'https://www.douyin.com/search/' + encodeURIComponent(ds[+b.dataset.i].tu) + '?type=video';
+  };
+});
 
 /* ---------- studio ---------- */
 async function startStudio() {
@@ -350,7 +392,7 @@ $('#ideaBody').addEventListener('click', async (e) => {
   const id = e.target.closest('tr').dataset.id;
   const ds = await svApi.ideas.list(); const x = ds.find((i) => i.id === id);
   if (a === 'del' && confirm('Xóa ý tưởng này?')) renderIdeas(await svApi.ideas.remove(id));
-  if (a === 'open') { go('hot'); cur = { ...x, diem: 0 }; $('#pvTitle').textContent = x.vi || x.zh; ['#pvDouyin', '#pvBili', '#pvOrig', '#pvSave'].forEach((s) => $(s).disabled = false); preview(x.url); }
+  if (a === 'open') { go('hot'); cur = { ...x, diem: 0 }; $('#pvTitle').textContent = x.vi || x.zh; go('douyin'); dy.src = x.url; }
 });
 $('#btnCsv').onclick = async () => toast('Đã xuất: ' + await svApi.ideas.exportCsv());
 

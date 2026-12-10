@@ -20,7 +20,7 @@ Mở phần mềm: 2_MoStudio.bat -> trình duyệt mở http://127.0.0.1:7861
                    khung xem ở mục Đề tài hot. Ô địa chỉ: dán link hoặc gõ
                    từ khóa rồi Enter để tìm.
   ▭ Thuyết minh  : công cụ thuyết minh & vietsub (tự khởi động).
-  ☆ Ý tưởng      : đề tài đã lưu, đổi trạng thái (Mới -> Đang viết ->
+  ☆ Đã lưu       : link video và đề tài đã lưu, đổi trạng thái (Mới -> Đang viết ->
                    Đã làm), ghi chú góc nhìn, xuất CSV.
   Ứng dụng chỉ để xem và nghiên cứu, không có chức năng tải video.
 

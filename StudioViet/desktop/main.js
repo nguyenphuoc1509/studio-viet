@@ -1,5 +1,5 @@
 // Studio Viet Desktop - Electron main process
-const { app, BrowserWindow, ipcMain, session, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const net = require('net');
@@ -152,3 +152,8 @@ ipcMain.handle('open:external', (_e, url) => shell.openExternal(url));
 ipcMain.handle('open:folder', (_e, which) => shell.openPath(which === 'du_an' ? path.join(ROOT, 'du_an') : ROOT));
 
 ipcMain.on('log:ui', (_e, m) => logf('UI', m));
+
+ipcMain.handle('ngach:get', () => {
+  try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'ngach.json'), 'utf-8')); } catch (e) { logf('ngach.json loi', e); return []; }
+});
+ipcMain.handle('clip:write', (_e, t) => { clipboard.writeText(String(t)); return true; });
