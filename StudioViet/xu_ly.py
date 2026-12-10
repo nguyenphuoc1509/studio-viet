@@ -185,6 +185,40 @@ def _goi_ollama(model: str, he_thong: str, noi_dung: str, nhiet=0.3) -> dict:
     return json.loads(m.group(0) if m else txt)
 
 
+KHOA_CLAUDE = GOC / "khoa_claude.txt"
+
+
+def khoa_claude() -> str:
+    import os
+    k = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+    if not k and KHOA_CLAUDE.exists():
+        k = KHOA_CLAUDE.read_text(encoding="utf-8").strip()
+    return k
+
+
+def _goi_claude(model: str, he_thong: str, noi_dung: str, nhiet=0.3) -> dict:
+    import requests
+    k = khoa_claude()
+    if not k:
+        raise RuntimeError("Chưa có khóa API Claude")
+    r = requests.post("https://api.anthropic.com/v1/messages", timeout=600, headers={
+        "x-api-key": k, "anthropic-version": "2023-06-01", "content-type": "application/json"}, json={
+        "model": model, "max_tokens": 8000, "temperature": nhiet,
+        "system": he_thong + " Chỉ trả về đúng một đối tượng JSON, không thêm chữ nào khác.",
+        "messages": [{"role": "user", "content": noi_dung}]})
+    if r.status_code != 200:
+        raise RuntimeError(f"Claude API {r.status_code}: {r.text[:200]}")
+    txt = "".join(b.get("text", "") for b in r.json().get("content", []) if b.get("type") == "text")
+    m = re.search(r"\{.*\}", txt, flags=re.S)
+    return json.loads(m.group(0) if m else txt)
+
+
+def _goi(model: str, he_thong: str, noi_dung: str, nhiet=0.3) -> dict:
+    if model.startswith("claude"):
+        return _goi_claude(model, he_thong, noi_dung, nhiet)
+    return _goi_ollama(model, he_thong, noi_dung, nhiet)
+
+
 def _lay_ds_dich(j, so: int) -> dict[int, str]:
     """Chap nhan nhieu kieu JSON model co the tra ve."""
     ds = None
@@ -224,7 +258,7 @@ def boi_canh(doan: list[dict], model: str, cb=None) -> dict:
                 '"sua_loi": [{"id": số dòng, "dung": "câu tiếng Trung đã sửa"}]}')
     noi_dung = "\n".join(f"{i}: {d['goc']}" for i, d in enumerate(doan))
     try:
-        j = _goi_ollama(model, he_thong, noi_dung, 0.2)
+        j = _goi(model, he_thong, noi_dung, 0.2)
         log(cb, f"  Bối cảnh: {str(j.get('tom_tat', ''))[:160]}")
         return j if isinstance(j, dict) else {}
     except Exception as e:
@@ -256,7 +290,7 @@ def dich_ollama(doan: list[dict], model: str, phong_cach: str, cb=None) -> None:
                 "toi_da": max(8, int((doan[i]["kt"] - doan[i]["bd"]) * KY_TU_GIAY))} for i in ids]
         truoc = [doan[k]["viet"] or doan[k]["goc"] for k in range(max(0, ids[0] - 3), ids[0])]
         nd = json.dumps({"boi_canh": ngu_canh, "cau_truoc": truoc, "can_dich": vao}, ensure_ascii=False)
-        kq = _lay_ds_dich(_goi_ollama(model, he_thong, nd), len(ids))
+        kq = _lay_ds_dich(_goi(model, he_thong, nd), len(ids))
         n = 0
         for vt, i in enumerate(ids):  # theo id, neu model danh lai id tu 0 thi theo vi tri
             v = kq.get(i) or (kq.get(vt) if i not in kq else "")
@@ -296,6 +330,7 @@ def dich_opus(doan: list[dict], cb=None) -> None:
             ra = m.generate(**v, max_new_tokens=160, num_beams=4)
         for i, t in zip(ids, tok.batch_decode(ra, skip_special_tokens=True)):
             doan[i]["viet"] = t.strip()
+            doan[i]["_opus"] = True
     del m
     don_vram()
 
@@ -309,13 +344,80 @@ def bat_ollama():
         time.sleep(6)
 
 
-def dich(doan, model_ollama: str, phong_cach: str, cb=None):
-    ung_vien = [m.strip() for m in model_ollama.split(",") if m.strip()] or ["qwen3:8b", "qwen3:4b"]
-    if not any(ollama_co(m) for m in ung_vien):
-        bat_ollama()
-    model = next((m for m in ung_vien if ollama_co(m)), None)
+HAN = re.compile(r"[\u4e00-\u9fff]")
+
+
+def kiem_tra_luat(d: dict) -> list[str]:
+    """Kiem tra khong can AI: con chu Trung, rong, qua dai so voi thoi luong, mat so lieu."""
+    loi, v = [], d.get("viet", "")
+    if not v.strip():
+        return ["Chưa dịch"]
+    if HAN.search(v):
+        loi.append("Còn chữ Trung")
+    toi_da = max(8, (d["kt"] - d["bd"]) * KY_TU_GIAY)
+    if len(v) > toi_da * 1.35:
+        loi.append(f"Dài {len(v)}/{int(toi_da)} ký tự, sẽ phải đọc nhanh")
+    so_goc = re.findall(r"\d+", d.get("goc", ""))
+    if so_goc and not re.search(r"\d", v) and not re.search(r"(một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười|trăm|nghìn|triệu)", v):
+        loi.append("Có thể mất số liệu")
+    return loi
+
+
+def bien_tap(doan: list[dict], model: str, cb=None) -> None:
+    """Luot 3: bien tap vien AI soat tung cau, tu sua loi va ghi chu cau con nghi ngo."""
+    he_thong = ("Bạn là biên tập viên thuyết minh phim Trung -> Việt khó tính. Với MỖI câu: so bản dịch với câu gốc "
+                "và ngữ cảnh trước/sau; sửa nếu sai nghĩa, sai xưng hô, sai tên riêng, câu cứng như máy dịch, "
+                "hoặc dài hơn 'toi_da'. Giữ nguyên câu đã tốt. "
+                'Trả về JSON {"ket_qua":[{"id":<số>,"viet":"<bản cuối>","sua":"<ngắn gọn đã sửa gì, rỗng nếu không sửa>",'
+                '"nghi_ngo":"<điều còn chưa chắc cần người duyệt xem, rỗng nếu không>"}]} cho MỌI id.')
+    lo = 8
+    for a in range(0, len(doan), lo):
+        ids = list(range(a, min(a + lo, len(doan))))
+        vao = [{"id": i, "goc": doan[i]["goc"], "viet": doan[i]["viet"],
+                "toi_da": max(8, int((doan[i]["kt"] - doan[i]["bd"]) * KY_TU_GIAY))} for i in ids]
+        nd = json.dumps({"truoc": [doan[k]["viet"] for k in range(max(0, a - 2), a)],
+                         "sau": [doan[k]["goc"] for k in range(ids[-1] + 1, min(len(doan), ids[-1] + 3))],
+                         "can_soat": vao}, ensure_ascii=False)
+        try:
+            j = _goi(model, he_thong, nd, 0.2)
+            ds = j.get("ket_qua") if isinstance(j, dict) else None
+            for vt, x in enumerate(ds or []):
+                if not isinstance(x, dict):
+                    continue
+                try:
+                    i = int(x.get("id", ids[vt] if vt < len(ids) else -1))
+                except (TypeError, ValueError):
+                    continue
+                if i not in ids and vt < len(ids):
+                    i = ids[vt]
+                if i not in ids:
+                    continue
+                moi = str(x.get("viet") or "").strip()
+                if moi and moi != doan[i]["viet"] and not HAN.search(moi):
+                    doan[i]["viet"] = moi
+                    doan[i].setdefault("ghi_chu", []).append("Đã sửa: " + (str(x.get("sua") or "").strip() or "câu dịch"))
+                ng = str(x.get("nghi_ngo") or "").strip()
+                if ng:
+                    doan[i].setdefault("ghi_chu", []).append("⚠ " + ng)
+        except Exception as e:
+            log(cb, f"  (bỏ qua soát lô {a}: {str(e)[:120]})")
+        log(cb, f"  Đã soát {ids[-1] + 1}/{len(doan)} câu")
+
+
+def dich(doan, model_ollama: str, phong_cach: str, cb=None, tu_bien_tap: bool = True, may_ai: str = "ollama"):
+    model = None
+    if may_ai.startswith("claude"):
+        if khoa_claude():
+            model = may_ai
+        else:
+            log(cb, "Chưa có khóa API Claude -> dùng Ollama trên máy.")
+    if model is None:
+        ung_vien = [m.strip() for m in model_ollama.split(",") if m.strip()] or ["qwen3:8b", "qwen3:4b"]
+        if not any(ollama_co(m) for m in ung_vien):
+            bat_ollama()
+        model = next((m for m in ung_vien if ollama_co(m)), None)
     if model:
-        log(cb, f"Dịch bằng Ollama ({model})...")
+        log(cb, f"Dịch bằng {'Claude' if model.startswith('claude') else 'Ollama'} ({model})...")
         dich_ollama(doan, model, phong_cach, cb)
     else:
         log(cb, f"Không thấy Ollama hoặc model {ung_vien} -> dùng bộ dịch dự phòng.")
@@ -323,6 +425,18 @@ def dich(doan, model_ollama: str, phong_cach: str, cb=None):
     if thieu:
         log(cb, f"Còn {thieu} câu chưa dịch -> bộ dịch dự phòng opus-mt (kém hơn, nên sửa tay).")
         dich_opus(doan, cb)
+        for d in doan:
+            if d.get("_opus"):
+                d.setdefault("ghi_chu", []).append("⚠ Dịch dự phòng, nên xem lại")
+    if model and tu_bien_tap:
+        log(cb, f"Biên tập tự động ({model}): soát và sửa từng câu...")
+        bien_tap(doan, model, cb)
+    for d in doan:  # kiem tra luat cuoi cung
+        for l in kiem_tra_luat(d):
+            d.setdefault("ghi_chu", []).append("⚠ " + l)
+    so_sua = sum(1 for d in doan if any(g.startswith("Đã sửa") for g in d.get("ghi_chu", [])))
+    so_canh_bao = sum(1 for d in doan if any(g.startswith("⚠") for g in d.get("ghi_chu", [])))
+    log(cb, f"Kết quả soát: tự sửa {so_sua} câu, {so_canh_bao} câu cần bạn xem (đánh dấu ⚠).")
     return doan
 
 # ------------------------------------------------------------------ 4. phu de

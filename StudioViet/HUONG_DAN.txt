@@ -58,6 +58,17 @@ TAB 2 · THUYẾT MINH & VIETSUB (video bạn có quyền sử dụng)
   Kết quả: Documents\StudioViet\du_an\<tên>_<giờ>\
     KET_QUA_*.mp4, vietsub.srt, doan.json (bản dịch)
 
+BIÊN TẬP TỰ ĐỘNG (Bước 1)
+  Sau khi dịch, AI soát từng câu: sửa sai nghĩa, sai xưng hô, câu cứng,
+  câu dài quá thời lượng; cột "Kiểm tra" ghi "Đã sửa: ..." hoặc "⚠ ..."
+  cho câu cần bạn xem. Bạn chỉ cần duyệt các dòng có ⚠ rồi làm Bước 2.
+  Chọn "AI dịch & biên tập":
+    - Ollama trên máy: miễn phí, offline (qwen3:8b).
+    - Claude Sonnet 5.5 / Opus 5.5: dịch và biên tập tốt hơn, cần khóa
+      API tạo tại console.anthropic.com (tính phí theo lượng dùng, tách
+      riêng với gói Claude trên claude.ai). Dán khóa -> "Lưu khóa".
+      Khóa lưu ở StudioViet\khoa_claude.txt, không đưa lên GitHub.
+
 THỜI GIAN THAM KHẢO (RTX 3070 Ti, video 1 phút — ước lượng, chưa đo)
   Nhận dạng ~10-20s · Dịch ~20-40s · Tách lời ~30-60s · Thuyết minh ~30-60s
 

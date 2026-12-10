@@ -25,7 +25,11 @@ SAN = GOC.parent / "SanDeTai-TQ"
 DU_AN = GOC / "du_an"
 CH = json.loads((GOC / "cau_hinh.json").read_text(encoding="utf-8-sig"))
 DUOI_AM = {".wav", ".mp3", ".flac", ".m4a", ".ogg"}
-COT = ["Bắt đầu", "Kết thúc", "Gốc", "Tiếng Việt"]
+COT = ["Bắt đầu", "Kết thúc", "Gốc", "Tiếng Việt", "Kiểm tra"]
+
+
+def bang(doan):
+    return pd.DataFrame([[d["bd"], d["kt"], d["goc"], d["viet"], " · ".join(d.get("ghi_chu", []))] for d in doan], columns=COT)
 
 # ---------------------------------------------------------------- san de tai
 
@@ -82,7 +86,20 @@ class Nhat:
         return "\n".join(self.dong[-40:])
 
 
-def buoc1(file, ngon_ngu, model, phong_cach):
+MAY_AI = [("Ollama trên máy (miễn phí, offline)", "ollama"),
+          ("Claude Sonnet 5.5 (API, nhanh, rẻ hơn)", "claude-sonnet-5-5"),
+          ("Claude Opus 5.5 (API, tốt nhất)", "claude-opus-5-5")]
+
+
+def luu_khoa(k):
+    k = (k or "").strip()
+    if not k:
+        return "Chưa nhập khóa."
+    X.KHOA_CLAUDE.write_text(k, encoding="utf-8")
+    return "Đã lưu khóa vào máy (khoa_claude.txt, không đưa lên GitHub)."
+
+
+def buoc1(file, ngon_ngu, model, phong_cach, tu_bt=True, may_ai="ollama"):
     nk = Nhat()
     if not file:
         yield None, None, "Chọn file video trước."
@@ -102,9 +119,9 @@ def buoc1(file, ngon_ngu, model, phong_cach):
         doan = X.nhan_dang(tm / "am16k.wav", ngon_ngu, nk)
         nk(f"Nhận dạng xong {len(doan)} câu ({time.time() - t0:.0f}s). Đang dịch...")
         yield None, None, str(nk)
-        X.dich(doan, model.strip(), phong_cach, nk)
+        X.dich(doan, model.strip(), phong_cach, nk, tu_bien_tap=tu_bt, may_ai=may_ai)
         (tm / "doan.json").write_text(json.dumps(doan, ensure_ascii=False, indent=1), encoding="utf-8")
-        df = pd.DataFrame([[d["bd"], d["kt"], d["goc"], d["viet"]] for d in doan], columns=COT)
+        df = bang(doan)
         nk("XONG bước 1. Sửa bản dịch trong bảng nếu cần, rồi bấm Bước 2.")
         yield df, str(tm), str(nk)
     except Exception as e:
@@ -112,7 +129,7 @@ def buoc1(file, ngon_ngu, model, phong_cach):
         yield None, str(tm), str(nk)
 
 
-def dich_lai(df, tm, model, phong_cach):
+def dich_lai(df, tm, model, phong_cach, tu_bt=True, may_ai="ollama"):
     """Dich lai tu cot Goc (sau khi ban sua chu Trung nghe nham)."""
     nk = Nhat()
     if df is None or not tm:
@@ -127,10 +144,10 @@ def dich_lai(df, tm, model, phong_cach):
     nk(f"Dịch lại {len(doan)} câu...")
     yield gr.update(), str(nk)
     try:
-        X.dich(doan, model.strip(), phong_cach, nk)
+        X.dich(doan, model.strip(), phong_cach, nk, tu_bien_tap=tu_bt, may_ai=may_ai)
         (Path(tm) / "doan.json").write_text(json.dumps(doan, ensure_ascii=False, indent=1), encoding="utf-8")
         nk("XONG dịch lại.")
-        yield pd.DataFrame([[d["bd"], d["kt"], d["goc"], d["viet"]] for d in doan], columns=COT), str(nk)
+        yield bang(doan), str(nk)
     except Exception as e:
         nk(f"LỖI: {e}")
         yield gr.update(), str(nk)
@@ -240,10 +257,18 @@ with gr.Blocks(title="Studio Việt") as app:
                                       "trang trọng như bản tin", "hài hước, dí dỏm"],
                                      value="kể chuyện cuốn hút, giàu cảm xúc", label="Giọng văn dịch", allow_custom_value=True)
                 mdl = gr.Textbox(CH.get("model_ollama", "qwen3:8b, qwen3:4b"), label="Model dịch (Ollama) — dùng model đầu tiên có sẵn")
-                b1 = gr.Button("Bước 1 · Nhận dạng & dịch", variant="primary")
+                with gr.Row():
+                    ai = gr.Dropdown(MAY_AI, value="claude-sonnet-5-5" if X.khoa_claude() else "ollama",
+                                     label="AI dịch & biên tập")
+                    khoa = gr.Textbox(type="password", label="Khóa API Claude (console.anthropic.com)",
+                                      placeholder="sk-ant-... (đã lưu)" if X.khoa_claude() else "sk-ant-...")
+                    b_khoa = gr.Button("Lưu khóa", scale=0)
+                tt_khoa = gr.Markdown("")
+                tu_bt = gr.Checkbox(True, label="Biên tập tự động (AI soát và tự sửa từng câu, đánh dấu ⚠ câu cần bạn xem)")
+                b1 = gr.Button("Bước 1 · Nhận dạng, dịch & biên tập", variant="primary")
             with gr.Column():
                 log1 = gr.Textbox(label="Tiến trình", lines=12)
-        bang_dich = gr.Dataframe(headers=COT, datatype=["number", "number", "str", "str"],
+        bang_dich = gr.Dataframe(headers=COT, datatype=["number", "number", "str", "str", "str"],
                                  interactive=True, wrap=True, label="Bản dịch (sửa trực tiếp được)")
         b_dl = gr.Button("↻ Dịch lại từ cột Gốc (sau khi sửa chữ Trung nghe nhầm)")
         with gr.Row():
@@ -266,8 +291,9 @@ with gr.Blocks(title="Studio Việt") as app:
                 f_srt = gr.File(label="Phụ đề .srt")
                 log2 = gr.Textbox(label="Tiến trình", lines=10)
                 b_tm = gr.Button("Mở thư mục dự án")
-        b1.click(buoc1, [f_vid, nn, mdl, pc], [bang_dich, tm_state, log1])
-        b_dl.click(dich_lai, [bang_dich, tm_state, mdl, pc], [bang_dich, log1])
+        b1.click(buoc1, [f_vid, nn, mdl, pc, tu_bt, ai], [bang_dich, tm_state, log1])
+        b_khoa.click(luu_khoa, khoa, tt_khoa)
+        b_dl.click(dich_lai, [bang_dich, tm_state, mdl, pc, tu_bt, ai], [bang_dich, log1])
         b2.click(buoc2, [bang_dich, tm_state, che_do, gi, tg, mn, tmx, gc_, sn], [v_ra, f_srt, log2])
         b_lm.click(lambda: gr.update(choices=ds_giong()), None, gi)
         b_tm.click(mo_thu_muc, tm_state)
