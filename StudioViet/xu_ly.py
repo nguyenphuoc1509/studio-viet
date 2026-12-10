@@ -134,13 +134,96 @@ def nhan_dang_funasr(wav16: Path, cb=None, gioi_han_giay: int = 1800, im_lang_gi
     return gop_doan(doan)
 
 
+TEN_NN = {"zh": "Trung", "ja": "Nhật", "ko": "Hàn", "en": "Anh", "yue": "Quảng Đông", "th": "Thái", "vi": "Việt"}
+
+
 def nhan_dang(wav16: Path, ngon_ngu: str, cb=None) -> list[dict]:
-    if ngon_ngu == "zh":
+    hon_hop = ngon_ngu.endswith("+")
+    chinh = ngon_ngu.rstrip("+")
+    doan = None
+    if chinh == "zh":
         try:
-            return nhan_dang_funasr(wav16, cb)
+            doan = nhan_dang_funasr(wav16, cb)
         except Exception as e:
-            log(cb, f"  (Paraformer loi, chuyen sang Whisper: {str(e)[:200]})")
-    return nhan_dang_whisper(wav16, ngon_ngu, cb)
+            log(cb, f"  (Paraformer: {str(e)[:200]} -> dùng Whisper)")
+    if doan is None:
+        doan = nhan_dang_whisper(wav16, chinh, cb)
+    if hon_hop:
+        doan = sua_da_ngon_ngu(wav16, doan, chinh, cb)
+    return doan
+
+
+def _vung_co_tieng(a: np.ndarray, bd: float, kt: float, nguong: float) -> float:
+    """Ty le khung 30ms co tieng trong [bd, kt]."""
+    x = a[int(bd * SR_ASR):int(kt * SR_ASR)]
+    k = int(SR_ASR * 0.03)
+    n = len(x) // k
+    if n == 0:
+        return 0.0
+    e = np.sqrt(np.mean(x[: n * k].reshape(n, k) ** 2, axis=1))
+    return float(np.mean(e > nguong))
+
+
+def sua_da_ngon_ngu(wav16: Path, doan: list[dict], chinh: str, cb=None) -> list[dict]:
+    """Video lan nhieu thu tieng: kiem tra ngon ngu tung cau bang Whisper, nghe lai cau khong phai ngon ngu chinh,
+    va do cac khoang co tieng noi bi bo sot."""
+    import torch
+    from transformers import WhisperForConditionalGeneration, WhisperProcessor
+    log(cb, "Kiểm tra ngôn ngữ từng câu (video lẫn nhiều thứ tiếng)...")
+    gpu = torch.cuda.is_available()
+    ten = "openai/whisper-large-v3-turbo"
+    kieu = torch.float16 if gpu else torch.float32
+    proc = WhisperProcessor.from_pretrained(ten)
+    m = WhisperForConditionalGeneration.from_pretrained(ten, torch_dtype=kieu).to("cuda" if gpu else "cpu").eval()
+    a, _ = doc_wav(wav16)
+    a = a.mean(axis=1)
+
+    def nghe(bd, kt):
+        clip = a[int(bd * SR_ASR):int(min(kt, bd + 29.5) * SR_ASR)]
+        if len(clip) < SR_ASR * 0.3:
+            return None, ""
+        f = proc(clip, sampling_rate=SR_ASR, return_tensors="pt").input_features.to(m.device, kieu)
+        with torch.no_grad():
+            ra = m.generate(f, task="transcribe", max_new_tokens=200)
+        tho = proc.batch_decode(ra, skip_special_tokens=False)[0]
+        nn = re.search(r"<\|([a-z]{2,3})\|>", tho.replace("<|startoftranscript|>", ""))
+        return (nn.group(1) if nn else None), proc.batch_decode(ra, skip_special_tokens=True)[0].strip()
+
+    doi = 0
+    for d in doan:
+        nn, txt = nghe(d["bd"], d["kt"])
+        if nn and nn != chinh and txt:
+            d["goc"] = f"[{TEN_NN.get(nn, nn)}] {txt}"
+            d["ngon_ngu"] = nn
+            doi += 1
+    # khoang trong co tieng noi ma lan dau bo sot
+    nguong = float(np.percentile(np.abs(a), 99)) * 0.08
+    moc = [0.0] + [x for d in doan for x in (d["bd"], d["kt"])] + [len(a) / SR_ASR]
+    them = []
+    for i in range(0, len(moc) - 1, 2):
+        bd, kt = moc[i] + 0.1, moc[i + 1] - 0.1
+        t = bd
+        while kt - t >= 1.0:
+            cuoi = min(kt, t + 28)
+            if _vung_co_tieng(a, t, cuoi, nguong) > 0.15:
+                # thu hep ve dung doan co tieng
+                k = int(SR_ASR * 0.03)
+                x = a[int(t * SR_ASR):int(cuoi * SR_ASR)]
+                n = len(x) // k
+                e = np.sqrt(np.mean(x[: n * k].reshape(n, k) ** 2, axis=1)) if n else np.zeros(0)
+                co = np.where(e > nguong)[0]
+                if co.size:
+                    vb, vk = t + max(co[0] * 0.03 - 0.1, 0), t + min((co[-1] + 1) * 0.03 + 0.15, cuoi - t)
+                    nn, txt = nghe(vb, vk)
+                    if txt and len(txt) > 1 and vk - vb >= 0.4:
+                        nhan = f"[{TEN_NN.get(nn, nn)}] " if nn and nn != chinh else ""
+                        them.append({"bd": round(float(vb), 2), "kt": round(float(vk), 2), "goc": nhan + txt, "viet": "",
+                                     "ngon_ngu": nn or chinh})
+            t = cuoi
+    del m
+    don_vram()
+    log(cb, f"  {doi} câu là tiếng khác, thêm {len(them)} đoạn bị bỏ sót.")
+    return sorted(doan + them, key=lambda d: d["bd"])
 
 
 def nhan_dang_whisper(wav16: Path, ngon_ngu: str, cb=None) -> list[dict]:
@@ -327,7 +410,7 @@ def _lay_ds_dich(j, so: int) -> dict[int, str]:
 
 def boi_canh(doan: list[dict], model: str, cb=None) -> dict:
     """Luot 1: doc ca kich ban, sua loi nghe nham, chot nhan vat + cach xung ho."""
-    he_thong = ("Bạn là biên tập viên phim Trung Quốc. Văn bản dưới đây do máy nghe chép lại nên có thể SAI CHỮ "
+    he_thong = ("Bạn là biên tập viên phim Trung Quốc (có thể lẫn câu tiếng Nhật, Hàn, Anh được gắn nhãn). Văn bản dưới đây do máy nghe chép lại nên có thể SAI CHỮ "
                 "ĐỒNG ÂM (ví dụ 中日混血 bị nghe thành 终日混鞋). Hãy đọc toàn bộ, suy luận nội dung đúng. "
                 'Trả về JSON: {"tom_tat": "2-3 câu tiếng Việt", "nhan_vat": [{"ten": "...", "vai": "...", '
                 '"xung_ho": "cách xưng hô tiếng Việt phù hợp"}], "nguoi_ke": "ngôi kể và giới tính nếu đoán được", '
@@ -355,7 +438,7 @@ def dich_ollama(doan: list[dict], model: str, phong_cach: str, cb=None) -> None:
     for k, v in sua.items():
         if 0 <= k < len(doan) and v.strip():
             doan[k]["goc"] = v.strip()
-    he_thong = ("Bạn là biên dịch viên thuyết minh video Trung -> Việt chuyên nghiệp. Dịch tự nhiên như người Việt nói, "
+    he_thong = ("Bạn là biên dịch viên thuyết minh video sang tiếng Việt chuyên nghiệp. Câu gốc chủ yếu tiếng Trung; câu có nhãn như [Nhật], [Hàn], [Anh] là tiếng đó, vẫn dịch sang tiếng Việt và bỏ nhãn. Dịch tự nhiên như người Việt nói, "
                 "đúng ngữ cảnh, giữ xưng hô NHẤT QUÁN theo bối cảnh đã cho. Nếu câu gốc có chữ nghe nhầm, dịch theo nghĩa "
                 f"đúng nhất. Phong cách: {phong_cach}. Mỗi câu không dài hơn 'toi_da' ký tự để đọc kịp. "
                 'Trả về JSON đúng dạng {"ket_qua":[{"id": <số>, "viet": "<câu tiếng Việt>"}]} cho MỌI id được gửi.')
@@ -420,7 +503,7 @@ def bat_ollama():
         time.sleep(6)
 
 
-HAN = re.compile(r"[\u4e00-\u9fff]")
+HAN = re.compile(r"[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]")
 
 
 def kiem_tra_luat(d: dict) -> list[str]:
@@ -429,7 +512,7 @@ def kiem_tra_luat(d: dict) -> list[str]:
     if not v.strip():
         return ["Chưa dịch"]
     if HAN.search(v):
-        loi.append("Còn chữ Trung")
+        loi.append("Còn chữ Trung/Nhật/Hàn")
     toi_da = max(8, (d["kt"] - d["bd"]) * KY_TU_GIAY)
     if len(v) > toi_da * 1.35:
         loi.append(f"Dài {len(v)}/{int(toi_da)} ký tự, sẽ phải đọc nhanh")
@@ -441,7 +524,7 @@ def kiem_tra_luat(d: dict) -> list[str]:
 
 def bien_tap(doan: list[dict], model: str, cb=None) -> None:
     """Luot 3: bien tap vien AI soat tung cau, tu sua loi va ghi chu cau con nghi ngo."""
-    he_thong = ("Bạn là biên tập viên thuyết minh phim Trung -> Việt khó tính. Với MỖI câu: so bản dịch với câu gốc "
+    he_thong = ("Bạn là biên tập viên thuyết minh phim sang tiếng Việt khó tính (câu gốc có thể là tiếng Trung hoặc có nhãn [Nhật], [Hàn], [Anh]). Với MỖI câu: so bản dịch với câu gốc "
                 "và ngữ cảnh trước/sau; sửa nếu sai nghĩa, sai xưng hô, sai tên riêng, câu cứng như máy dịch, "
                 "hoặc dài hơn 'toi_da'. Giữ nguyên câu đã tốt. "
                 'Trả về JSON {"ket_qua":[{"id":<số>,"viet":"<bản cuối>","sua":"<ngắn gọn đã sửa gì, rỗng nếu không sửa>",'

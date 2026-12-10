@@ -266,7 +266,7 @@ with gr.Blocks(title="Studio Việt") as app:
             with gr.Column():
                 f_vid = gr.File(label="File video trên máy", file_types=["video"])
                 with gr.Row():
-                    nn = gr.Dropdown([("Tiếng Trung", "zh"), ("Tiếng Anh", "en"), ("Tiếng Nhật", "ja"),
+                    nn = gr.Dropdown([("Tiếng Trung", "zh"), ("Trung + tiếng khác (Nhật, Hàn, Anh…)", "zh+"), ("Tiếng Anh", "en"), ("Tiếng Nhật", "ja"),
                                       ("Tiếng Hàn", "ko"), ("Tự nhận", "auto")], value="zh", label="Ngôn ngữ gốc")
                     pc = gr.Dropdown(["kể chuyện cuốn hút, giàu cảm xúc", "trẻ trung, gần gũi như nói chuyện",
                                       "trang trọng như bản tin", "hài hước, dí dỏm"],
