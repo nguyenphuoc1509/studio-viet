@@ -197,9 +197,16 @@ td .inp{padding:5px 8px;border-radius:8px;width:100%}
 </div>
 <div class="toast" id="toast"></div>
 
+<div id="errBar" style="display:none;position:fixed;top:0;left:84px;right:0;z-index:20;background:#7f1d1d;color:#fff;padding:8px 14px;font-size:13px;white-space:pre-wrap"></div>
+<script>
+function showErr(m) { const b = document.getElementById('errBar'); b.style.display = 'block'; b.textContent = 'Lỗi: ' + m + '  (đã ghi vào desktop\\loi.log — nhấn F12 để xem chi tiết)'; try { window.api && window.api.log(m); } catch (_) {} }
+window.addEventListener('error', (e) => showErr((e.message || e) + ' @ dòng ' + e.lineno));
+window.addEventListener('unhandledrejection', (e) => showErr('Promise: ' + (e.reason && e.reason.stack || e.reason)));
+</script>
 <script>
 const $ = (s) => document.querySelector(s);
-const api = window.api;
+if (!window.api) throw new Error('Không nạp được preload (window.api không có)');
+const svApi = window.api;
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const toast = (m) => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2200); };
 const PLAT_COLOR = { Douyin: '#fe2c55', Kuaishou: '#ff7a00', Bilibili: '#00a1d6', Weibo: '#e6162d', Zhihu: '#0084ff', Baidu: '#2932e1', Toutiao: '#f04142' };
@@ -224,12 +231,12 @@ function go(p) {
   if (p === 'studio' && !loaded.st) { loaded.st = 1; startStudio(); }
   if (p === 'ideas') renderIdeas();
 }
-$('#btnFolder').onclick = () => api.openFolder('du_an');
+$('#btnFolder').onclick = () => svApi.openFolder('du_an');
 
 /* ---------- de tai ---------- */
 let DATA = { ds: [], chu_de: [] }, view = [], cur = null;
 async function loadTopics() {
-  DATA = await api.getTopics();
+  DATA = await svApi.getTopics();
   $('#hotInfo').textContent = DATA.luc ? `Quét lúc ${DATA.luc} · ${DATA.ds.length} đề tài · ${DATA.ds.filter((x) => x.moi).length} mới` : 'Chưa có dữ liệu — bấm Quét ngay';
   const ft = $('#fTopic'), fp = $('#fPlat');
   ft.length = 2; (DATA.chu_de || []).forEach((c) => ft.add(new Option(c, c)));
@@ -275,18 +282,18 @@ $('#pvBack').onclick = () => { try { $('#pv').goBack(); } catch (_) {} };
 $('#pvFwd').onclick = () => { try { $('#pv').goForward(); } catch (_) {} };
 $('#pvReload').onclick = () => { try { $('#pv').reload(); } catch (_) {} };
 $('#pvSave').onclick = async () => {
-  await api.ideas.save({ vi: cur.vi, zh: cur.zh, nen_tang: cur.nen_tang, chu_de: cur.chu_de, url: cur.url, trang_thai: 'Mới', ghi_chu: '' });
+  await svApi.ideas.save({ vi: cur.vi, zh: cur.zh, nen_tang: cur.nen_tang, chu_de: cur.chu_de, url: cur.url, trang_thai: 'Mới', ghi_chu: '' });
   toast('Đã lưu vào Ý tưởng');
 };
 ['#q', '#fTopic', '#fPlat', '#fNew', '#fSort'].forEach((s) => $(s).addEventListener('input', render));
 
 const logEl = $('#log');
 $('#btnLog').onclick = () => logEl.style.display = logEl.style.display === 'block' ? 'none' : 'block';
-api.onScanLog((s) => { logEl.textContent += s; logEl.scrollTop = 1e9; });
+svApi.onScanLog((s) => { logEl.textContent += s; logEl.scrollTop = 1e9; });
 $('#btnScan').onclick = async () => {
   const b = $('#btnScan'); b.disabled = true; b.textContent = 'Đang quét…';
   logEl.textContent = ''; logEl.style.display = 'block';
-  const r = await api.scan();
+  const r = await svApi.scan();
   b.disabled = false; b.textContent = '⟳ Quét ngay';
   toast(r.ok ? 'Quét xong' : r.msg);
   if (r.ok) { await loadTopics(); setTimeout(() => logEl.style.display = 'none', 1500); }
@@ -299,7 +306,7 @@ $('#dyFwd').onclick = () => dy.goForward();
 $('#dyReload').onclick = () => dy.reload();
 $('#dyHome').onclick = () => dy.loadURL('https://www.douyin.com/');
 $('#dyHot').onclick = () => dy.loadURL('https://www.douyin.com/hot');
-$('#dyExt').onclick = () => api.openExternal(dy.getURL());
+$('#dyExt').onclick = () => svApi.openExternal(dy.getURL());
 $('#dyUrl').onkeydown = (e) => {
   if (e.key !== 'Enter') return;
   const v = e.target.value.trim(); if (!v) return;
@@ -311,16 +318,16 @@ dy.addEventListener('did-navigate-in-page', (e) => $('#dyUrl').value = e.url);
 /* ---------- studio ---------- */
 async function startStudio() {
   $('#stOv').style.display = 'grid'; $('#stMsg').textContent = 'Đang khởi động công cụ (lần đầu 20–60 giây)…';
-  const r = await api.startStudio();
+  const r = await svApi.startStudio();
   if (r.ok) { $('#st').src = 'http://127.0.0.1:7861'; setTimeout(() => $('#stOv').style.display = 'none', 400); }
   else { $('#stMsg').innerHTML = esc(r.msg) + '<br><br><button class="btn" onclick="startStudio()">Thử lại</button>'; document.querySelector('#stOv .spin').style.display = 'none'; }
 }
 $('#stReload').onclick = () => { $('#st').reload(); };
-$('#stFolder').onclick = () => api.openFolder('du_an');
+$('#stFolder').onclick = () => svApi.openFolder('du_an');
 
 /* ---------- y tuong ---------- */
 async function renderIdeas(ds) {
-  ds = ds || await api.ideas.list();
+  ds = ds || await svApi.ideas.list();
   $('#ideaEmpty').style.display = ds.length ? 'none' : 'block';
   $('#ideaStats').innerHTML = STATUS.map((s) => `<span class="st">${s}<b>${ds.filter((x) => x.trang_thai === s).length}</b></span>`).join('');
   $('#ideaBody').innerHTML = ds.map((x) => `
@@ -336,16 +343,16 @@ async function renderIdeas(ds) {
 $('#ideaBody').addEventListener('change', async (e) => {
   const f = e.target.dataset.f; if (!f) return;
   const id = e.target.closest('tr').dataset.id;
-  renderIdeas(await api.ideas.save({ id, [f]: e.target.value }));
+  renderIdeas(await svApi.ideas.save({ id, [f]: e.target.value }));
 });
 $('#ideaBody').addEventListener('click', async (e) => {
   const a = e.target.dataset.a; if (!a) return;
   const id = e.target.closest('tr').dataset.id;
-  const ds = await api.ideas.list(); const x = ds.find((i) => i.id === id);
-  if (a === 'del' && confirm('Xóa ý tưởng này?')) renderIdeas(await api.ideas.remove(id));
+  const ds = await svApi.ideas.list(); const x = ds.find((i) => i.id === id);
+  if (a === 'del' && confirm('Xóa ý tưởng này?')) renderIdeas(await svApi.ideas.remove(id));
   if (a === 'open') { go('hot'); cur = { ...x, diem: 0 }; $('#pvTitle').textContent = x.vi || x.zh; ['#pvDouyin', '#pvBili', '#pvOrig', '#pvSave'].forEach((s) => $(s).disabled = false); preview(x.url); }
 });
-$('#btnCsv').onclick = async () => toast('Đã xuất: ' + await api.ideas.exportCsv());
+$('#btnCsv').onclick = async () => toast('Đã xuất: ' + await svApi.ideas.exportCsv());
 
 loadTopics();
 </script>

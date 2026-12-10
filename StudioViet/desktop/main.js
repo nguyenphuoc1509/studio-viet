@@ -13,6 +13,12 @@ const py = (venv) => path.join(venv, WIN ? 'Scripts/python.exe' : 'bin/python');
 const PY_SAN = py(path.join(SAN, '.venv'));
 const PY_STUDIO = py(path.join(DOCS, 'VoiceAI-Local', 'VieNeu-TTS', '.venv'));
 const IDEAS = path.join(ROOT, 'y_tuong.json');
+const LOG = path.join(__dirname, 'loi.log');
+function logf(...a) {
+  try { fs.appendFileSync(LOG, `[${new Date().toISOString()}] ${a.join(' ')}\n`, 'utf-8'); } catch (_) { /* bo qua */ }
+}
+process.on('uncaughtException', (e) => logf('MAIN uncaught:', e && e.stack || e));
+process.on('unhandledRejection', (e) => logf('MAIN rejection:', e && e.stack || e));
 
 let win = null;
 let studioProc = null;
@@ -30,13 +36,21 @@ function createWindow() {
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
-      contextIsolation: true, nodeIntegration: false, webviewTag: true,
+      contextIsolation: true, nodeIntegration: false, webviewTag: true, sandbox: false,
     },
   });
+  win.webContents.on('preload-error', (_e, p, err) => logf('PRELOAD error', p, err && err.stack || err));
+  win.webContents.on('console-message', (...args) => {
+    const d = args[0] && typeof args[0] === 'object' && 'message' in args[0] ? args[0] : { level: args[1], message: args[2], lineNumber: args[3] };
+    if (d.level === 'error' || d.level >= 2) logf('UI', d.message, 'dong', d.lineNumber);
+  });
+  win.webContents.on('render-process-gone', (_e, d) => logf('UI crash', JSON.stringify(d)));
+  win.webContents.on('before-input-event', (_e, i) => { if (i.type === 'keyDown' && i.key === 'F12') win.webContents.toggleDevTools(); });
   win.loadFile(path.join(__dirname, 'index.html'));
 }
 
 app.whenReady().then(() => {
+  logf('Khoi dong, Electron', process.versions.electron);
   const ua = cleanUA();
   app.userAgentFallback = ua;
   // Phien trinh duyet rieng, luu dang nhap Douyin giua cac lan mo
@@ -136,3 +150,5 @@ ipcMain.handle('ideas:export', () => {
 
 ipcMain.handle('open:external', (_e, url) => shell.openExternal(url));
 ipcMain.handle('open:folder', (_e, which) => shell.openPath(which === 'du_an' ? path.join(ROOT, 'du_an') : ROOT));
+
+ipcMain.on('log:ui', (_e, m) => logf('UI', m));

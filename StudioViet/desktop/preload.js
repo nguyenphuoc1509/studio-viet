@@ -13,4 +13,5 @@ contextBridge.exposeInMainWorld('api', {
   },
   openExternal: (u) => ipcRenderer.invoke('open:external', u),
   openFolder: (w) => ipcRenderer.invoke('open:folder', w),
+  log: (m) => ipcRenderer.send('log:ui', String(m)),
 });
