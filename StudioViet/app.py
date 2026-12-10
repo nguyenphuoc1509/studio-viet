@@ -112,16 +112,29 @@ def buoc1(file, ngon_ngu, model, phong_cach, tu_bt=True, may_ai="ollama"):
     video = tm / f"goc{src.suffix.lower()}"
     shutil.copy2(src, video)
     try:
-        nk("Tách âm thanh...")
-        yield None, None, str(nk)
-        X.tach_am(video, tm / "am16k.wav", X.SR_ASR, 1)
-        t0 = time.time()
-        nk("Nhận dạng lời nói (Whisper)...")
-        yield None, None, str(nk)
-        doan = X.nhan_dang(tm / "am16k.wav", ngon_ngu, nk)
-        nk(f"Nhận dạng xong {len(doan)} câu ({time.time() - t0:.0f}s). Đang dịch...")
-        yield None, None, str(nk)
-        X.dich(doan, model.strip(), phong_cach, nk, tu_bien_tap=tu_bt, may_ai=may_ai)
+        import threading
+        kq = {}
+
+        def chay():
+            try:
+                nk("Tách âm thanh...")
+                X.tach_am(video, tm / "am16k.wav", X.SR_ASR, 1)
+                t0 = time.time()
+                nk("Nhận dạng lời nói...")
+                d = X.nhan_dang(tm / "am16k.wav", ngon_ngu, nk)
+                nk(f"Nhận dạng xong {len(d)} câu ({time.time() - t0:.0f}s). Đang dịch...")
+                X.dich(d, model.strip(), phong_cach, nk, tu_bien_tap=tu_bt, may_ai=may_ai)
+                kq["doan"] = d
+            except Exception as e:
+                kq["loi"] = e
+        th = threading.Thread(target=chay, daemon=True)
+        th.start()
+        while th.is_alive():
+            time.sleep(1)
+            yield None, str(tm), str(nk)
+        if "loi" in kq:
+            raise kq["loi"]
+        doan = kq["doan"]
         (tm / "doan.json").write_text(json.dumps(doan, ensure_ascii=False, indent=1), encoding="utf-8")
         df = bang(doan)
         nk("XONG bước 1. Sửa bản dịch trong bảng nếu cần, rồi bấm Bước 2.")

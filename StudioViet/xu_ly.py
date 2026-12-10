@@ -29,8 +29,17 @@ SR_RA = 48000
 KY_TU_GIAY = 15.0  # toc do doc tieng Viet thoai mai ~15 ky tu/giay
 
 
+NHAT_KY = GOC / "nhat_ky.log"
+
+
 def log(cb, s):
     print(s)
+    try:
+        from datetime import datetime
+        with open(NHAT_KY, "a", encoding="utf-8") as f:
+            f.write(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {s}\n")
+    except Exception:
+        pass
     if cb:
         cb(s)
 
@@ -85,28 +94,36 @@ def thong_tin_video(video: Path) -> dict:
 
 # ------------------------------------------------------------------ 2. nhan dang
 
-def nhan_dang_funasr(wav16: Path, cb=None) -> list[dict]:
-    """Tieng Trung pho thong: Paraformer-zh (Alibaba) chinh xac hon Whisper voi chu dong am."""
-    import torch
-    from funasr import AutoModel
-    log(cb, "Nap Paraformer-zh + VAD + dau cau + phan biet nguoi noi (lan dau tai ~1GB)...")
-    m = AutoModel(model="paraformer-zh", vad_model="fsmn-vad", punc_model="ct-punc", spk_model="cam++",
-                  device="cuda" if torch.cuda.is_available() else "cpu", disable_update=True)
-    log(cb, "Dang nhan dang loi noi (Paraformer)...")
-    kq = m.generate(input=str(wav16), batch_size_s=300, sentence_timestamp=True)
-    ds = (kq[0] if kq else {}).get("sentence_info") or []
-    doan = []
-    for i, c in enumerate(ds):
-        t = (c.get("sentence") or c.get("text") or "").strip()
-        bd = float(c.get("start", 0)) / 1000
-        kt = c.get("end")
-        kt = float(kt) / 1000 if kt is not None else (float(ds[i + 1]["start"]) / 1000 if i + 1 < len(ds) else bd + 4)
-        if t and kt > bd:
-            doan.append({"bd": round(bd, 2), "kt": round(kt, 2), "goc": t, "viet": "", "nguoi": c.get("spk")})
-    del m
+def nhan_dang_funasr(wav16: Path, cb=None, gioi_han_giay: int = 900) -> list[dict]:
+    """Paraformer-zh chay trong tien trinh rieng, co gioi han thoi gian; qua han -> nem loi de chuyen Whisper."""
+    import time
+    ra = wav16.with_name("funasr.json")
+    p = subprocess.Popen([sys.executable, "-u", str(GOC / "funasr_chay.py"), str(wav16), str(ra)],
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                         errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    import threading
+    dong_cuoi = []
+
+    def doc():
+        for d in p.stdout:
+            d = d.rstrip()
+            if d:
+                dong_cuoi.append(d)
+                if not d.startswith(("WARNING", "  0%", "rtf_avg")) and len(d) < 200:
+                    log(cb, "  " + d)
+    threading.Thread(target=doc, daemon=True).start()
+    t0 = time.time()
+    while p.poll() is None:
+        if time.time() - t0 > gioi_han_giay:
+            p.kill()
+            raise RuntimeError(f"Paraformer quá {gioi_han_giay // 60} phút (có thể do tải model chậm)")
+        time.sleep(1)
+    if p.returncode != 0 or not ra.exists():
+        raise RuntimeError("Paraformer lỗi: " + " | ".join(dong_cuoi[-3:])[:300])
+    doan = json.loads(ra.read_text(encoding="utf-8"))
     don_vram()
     if not doan:
-        raise RuntimeError("Paraformer khong tra ve cau nao")
+        raise RuntimeError("Paraformer không trả về câu nào")
     return gop_doan(doan)
 
 
@@ -120,6 +137,7 @@ def nhan_dang(wav16: Path, ngon_ngu: str, cb=None) -> list[dict]:
 
 
 def nhan_dang_whisper(wav16: Path, ngon_ngu: str, cb=None) -> list[dict]:
+    log(cb, "Nhận dạng bằng Whisper...")
     import torch
     from transformers import pipeline
     log(cb, "Nap Whisper large-v3-turbo (lan dau tai ~1.6GB)...")
