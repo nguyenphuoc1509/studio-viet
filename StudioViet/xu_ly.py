@@ -64,7 +64,7 @@ def ffmpeg() -> str:
 def chay(cmd: list[str], cwd=None):
     r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
-        raise RuntimeError(f"Loi lenh: {' '.join(cmd[:3])}...\n{r.stderr[-1500:]}")
+        raise RuntimeError(f"Loi lenh: {' '.join(cmd[:3])}...\n{r.stderr[-3000:]}")
     return r
 
 
@@ -184,16 +184,34 @@ def sua_da_ngon_ngu(wav16: Path, doan: list[dict], chinh: str, cb=None, cho_phep
     a, _ = doc_wav(wav16)
     a = a.mean(axis=1)
 
+    tok = proc.tokenizer
+    sot = tok.convert_tokens_to_ids("<|startoftranscript|>")
+    ung_vien = sorted({chinh} | set(cho_phep or {"ja", "ko", "en", "zh"}))
+    ma_nn = {nn: tok.convert_tokens_to_ids(f"<|{nn}|>") for nn in ung_vien}
+    ma_nn = {nn: i for nn, i in ma_nn.items() if isinstance(i, int) and i != tok.unk_token_id}
+
+    def doan_ngon_ngu(f):
+        """Chi so sanh giua cac ngon ngu da khai bao -> chinh xac hon de Whisper tu doan."""
+        with torch.no_grad():
+            lg = m(input_features=f, decoder_input_ids=torch.tensor([[sot]], device=m.device)).logits[0, -1]
+        diem = {nn: float(lg[i]) for nn, i in ma_nn.items()}
+        tot = max(diem, key=diem.get)
+        p = torch.softmax(torch.tensor(list(diem.values())), 0).max().item()
+        return tot, p
+
     def nghe(bd, kt):
         clip = a[int(bd * SR_ASR):int(min(kt, bd + 29.5) * SR_ASR)]
         if len(clip) < SR_ASR * 0.3:
             return None, ""
         f = proc(clip, sampling_rate=SR_ASR, return_tensors="pt").input_features.to(m.device, kieu)
+        nn, p = doan_ngon_ngu(f)
+        if nn != chinh and p < 0.6:  # khong chac -> giu ngon ngu chinh
+            nn = chinh
+        if nn == chinh:
+            return nn, ""
         with torch.no_grad():
-            ra = m.generate(f, task="transcribe", max_new_tokens=200)
-        tho = proc.batch_decode(ra, skip_special_tokens=False)[0]
-        nn = re.search(r"<\|([a-z]{2,3})\|>", tho.replace("<|startoftranscript|>", ""))
-        return (nn.group(1) if nn else None), proc.batch_decode(ra, skip_special_tokens=True)[0].strip()
+            ra = m.generate(f, language=nn, task="transcribe", max_new_tokens=200)
+        return nn, proc.batch_decode(ra, skip_special_tokens=True)[0].strip()
 
     doi = 0
     for d in doan:
@@ -221,6 +239,12 @@ def sua_da_ngon_ngu(wav16: Path, doan: list[dict], chinh: str, cb=None, cho_phep
                 if co.size:
                     vb, vk = t + max(co[0] * 0.03 - 0.1, 0), t + min((co[-1] + 1) * 0.03 + 0.15, cuoi - t)
                     nn, txt = nghe(vb, vk)
+                    if nn == chinh and vk - vb >= 0.4:
+                        f2 = proc(a[int(vb * SR_ASR):int(vk * SR_ASR)], sampling_rate=SR_ASR,
+                                  return_tensors="pt").input_features.to(m.device, kieu)
+                        with torch.no_grad():
+                            txt = proc.batch_decode(m.generate(f2, language=chinh, task="transcribe",
+                                                               max_new_tokens=200), skip_special_tokens=True)[0].strip()
                     if txt and len(txt) > 1 and vk - vb >= 0.4 and (nn == chinh or hop_le(nn)):
                         nhan = f"[{TEN_NN.get(nn, nn)}] " if hop_le(nn) else ""
                         them.append({"bd": round(float(vb), 2), "kt": round(float(vk), 2), "goc": nhan + txt, "viet": "",
@@ -282,7 +306,10 @@ def _ocr_engine():
         eng = RapidOCR()
 
         def doc(p):
-            kq, _ = eng(str(p))
+            try:
+                kq, _ = eng(str(p), use_cls=False)  # phu de luon nam ngang -> bo buoc xoay chu cho nhanh
+            except TypeError:
+                kq, _ = eng(str(p))
             return [(b, t, float(sc)) for b, t, sc in (kq or [])]
         return doc
     except ImportError:
@@ -306,7 +333,7 @@ def _hop_ngon_ngu(t: str, nn: str) -> bool:
 
 
 def doc_phu_de(video: Path, tm: Path, nn: str = "zh", tren: float = 0.62, duoi: float = 0.98,
-               fps: int = 5, cb=None) -> list[dict]:
+               fps: int = 4, cb=None) -> list[dict]:
     """Doc phu de in san tren hinh: cat vung phu de, OCR tung khung, gop khung giong nhau thanh cau."""
     from collections import Counter
     from difflib import SequenceMatcher
@@ -314,7 +341,7 @@ def doc_phu_de(video: Path, tm: Path, nn: str = "zh", tren: float = 0.62, duoi: 
     W, H = info["w"], info["h"]
     y0 = int(H * tren) // 2 * 2
     hb = max(2, int(H * (duoi - tren)) // 2 * 2)
-    rong = min(W, 960)
+    rong = min(W, 720)
     he_so = rong / W
     tm_k = tm / "khung_sub"
     if tm_k.exists():
@@ -326,8 +353,17 @@ def doc_phu_de(video: Path, tm: Path, nn: str = "zh", tren: float = 0.62, duoi: 
     ds = sorted(tm_k.glob("*.jpg"))
     log(cb, f"Đọc chữ {len(ds)} khung hình (RapidOCR)...")
     doc = _ocr_engine()
+    import cv2
+    import time as _t
     khung = []  # (thoi gian, chu, hop chua chu theo toa do goc)
+    truoc_img, truoc_kq, bo_qua, t_bd = None, None, 0, _t.time()
     for i, p in enumerate(ds):
+        nho = cv2.resize(cv2.imread(str(p), cv2.IMREAD_GRAYSCALE), (160, 40))
+        if truoc_img is not None and float(np.mean(cv2.absdiff(nho, truoc_img))) < 3.0:
+            khung.append((i / fps, truoc_kq[0], truoc_kq[1]))  # khung gan nhu y het -> dung lai ket qua
+            bo_qua += 1
+            continue
+        truoc_img = nho
         muc = [(b, t.strip(), sc) for b, t, sc in doc(p) if sc >= 0.6 and t.strip() and _hop_ngon_ngu(t, nn)]
         muc.sort(key=lambda m: (round(min(pt[1] for pt in m[0]) / 20), min(pt[0] for pt in m[0])))
         noi = "" if nn in ("zh", "ja") else " "
@@ -338,8 +374,10 @@ def doc_phu_de(video: Path, tm: Path, nn: str = "zh", tren: float = 0.62, duoi: 
             ys = [pt[1] for m in muc for pt in m[0]]
             hop = (min(xs) / he_so, y0 + min(ys) / he_so, max(xs) / he_so, y0 + max(ys) / he_so)
         khung.append((i / fps, chu, hop))
+        truoc_kq = (chu, hop)
         if (i + 1) % 100 == 0:
-            log(cb, f"  {i + 1}/{len(ds)} khung")
+            da = _t.time() - t_bd
+            log(cb, f"  {i + 1}/{len(ds)} khung (bỏ qua {bo_qua} khung không đổi, còn ~{da / (i + 1) * (len(ds) - i - 1) / 60:.0f} phút)")
     shutil.rmtree(tm_k, ignore_errors=True)
 
     # gop khung lien tiep co chu giong nhau
@@ -375,7 +413,7 @@ def doc_phu_de(video: Path, tm: Path, nn: str = "zh", tren: float = 0.62, duoi: 
         vung = {"x": int(x0) // 2 * 2, "y": int(yy0) // 2 * 2,
                 "w": int(x1 - x0) // 2 * 2, "h": int(yy1 - yy0) // 2 * 2, "W": W, "H": H}
         (tm / "vung_sub.json").write_text(json.dumps(vung), encoding="utf-8")
-    log(cb, f"Đọc được {len(kq)} câu phụ đề.")
+    log(cb, f"Đọc được {len(kq)} câu phụ đề ({bo_qua}/{len(ds)} khung không đổi được bỏ qua).")
     return kq
 
 
@@ -766,7 +804,12 @@ def tach_loi(wav: Path, tm: Path, cb=None) -> Path | None:
         don_vram()
         return nen if nen.exists() else None
     except Exception as e:
-        log(cb, f"  (Demucs loi, chuyen sang giam nho tieng goc: {str(e)[:200]})")
+        log(cb, "  (Demucs lỗi, chuyển sang giảm nhỏ tiếng gốc. Chi tiết đã ghi vào nhat_ky.log)")
+        try:
+            with open(NHAT_KY, "a", encoding="utf-8") as f:
+                f.write("---- DEMUCS LOI CHI TIET ----\n" + str(e)[-3000:] + "\n----\n")
+        except Exception:
+            pass
         return None
 
 # ------------------------------------------------------------------ 6. thuyet minh
