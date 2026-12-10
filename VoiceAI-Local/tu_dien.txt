@@ -1,0 +1,23 @@
+# TU DIEN DOC - moi dong: chu viet = cach doc
+# Dung cho viet tat, ten nuoc ngoai, thuong hieu ma may hay doc sai.
+# Phan biet chu hoa/thuong. Them dong moi bat ky luc nao.
+TP.HCM = thành phố Hồ Chí Minh
+TP. HCM = thành phố Hồ Chí Minh
+HN = Hà Nội
+VN = Việt Nam
+v.v. = vân vân
+AI = ây ai
+YouTube = diu túp
+Youtube = diu túp
+TikTok = tích tóc
+Facebook = phây búc
+Google = gu gồ
+iPhone = ai phôn
+ChatGPT = chát gi pi ti
+Shorts = sọt
+video = vi đê ô
+online = on lai
+OK = ô kê
+USD = đô la Mỹ
+GDP = gi đi pi
+CEO = xi i âu

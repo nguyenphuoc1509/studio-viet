@@ -1,0 +1,78 @@
+VOICE AI LOCAL - CLONE GIỌNG TIẾNG VIỆT TRÊN MÁY CỦA BẠN
+Cấu hình: RTX 3070 Ti 8GB · RAM 32GB · i5-13500
+Model: VieNeu-TTS v3 Turbo (Apache-2.0, dùng thương mại được, 48 kHz)
+=========================================================
+
+CÁC FILE
+  1_CaiDat.bat        cài đặt (1 lần)
+  2_MoGiaoDien.bat    giao diện web để nghe thử nhanh
+  3_DocVanBanDai.bat  đọc cả bài .txt -> .wav + phụ đề .srt (bản tự nhiên nhất)
+  4_ThuGiongMau.bat   so sánh nhiều giọng mẫu để chọn giọng hay nhất
+  tu_dien.txt         cách đọc từ viết tắt / tên nước ngoài (tự thêm được)
+
+BƯỚC 1 — CÀI ĐẶT (1 lần, ~10-20 phút)
+  Bấm đúp 1_CaiDat.bat. Cuối cùng phải thấy:
+     CUDA: True | NVIDIA GeForce RTX 3070 Ti
+  Nếu ra "False": cập nhật driver NVIDIA rồi chạy lại.
+
+BƯỚC 2 — GIỌNG MẪU: YẾU TỐ QUYẾT ĐỊNH ĐỘ TỰ NHIÊN
+  Model bắt chước cả CÁCH ĐỌC của mẫu (nhịp, cảm xúc, độ to), không
+  chỉ âm sắc. Mẫu đọc đều đều -> kết quả đều đều. Vì vậy:
+  - Dài 5-8 giây, 1 người, phòng yên tĩnh, không nhạc, không vang.
+  - Đọc ĐÚNG kiểu bạn muốn nghe: kể chuyện thì kể, review thì nói
+    tự nhiên như đang nói chuyện, có lên xuống giọng.
+  - Câu trọn vẹn, không bị cắt giữa chữ; đầu/cuối có ~0,3 giây lặng.
+  - Thu bằng mic gần miệng 15-20 cm, xuất .wav.
+  - Mẹo: thu 3-5 mẫu khác nhau (vui, trầm, kể chuyện...), bỏ hết vào
+    giong_mau\ rồi chạy 4_ThuGiongMau.bat, nghe và giữ lại mẫu hay nhất.
+  - Giọng mẫu miền nào -> giọng ra miền đó.
+
+BƯỚC 3 — ĐỌC BÀI DÀI
+  Lưu kịch bản .txt (UTF-8) vào van_ban\ rồi bấm 3_DocVanBanDai.bat.
+  Kết quả trong ket_qua\: <tên>.wav + <tên>.srt (kéo vào CapCut).
+
+  Chương trình tự làm cho giọng trôi chảy:
+  1. Chuẩn hóa văn bản: số, %, ngày tháng, giờ, tiền, đơn vị đổi ra chữ
+     ("21/4/2025" -> "ngày hai mươi mốt tháng tư năm ...", "45m2" ->
+     "bốn mươi lăm mét vuông", "105k" -> "một trăm linh năm nghìn").
+  2. Chia theo câu và gộp câu ngắn để giữ ngữ điệu liền mạch.
+  3. Đăng ký giọng 1 lần -> âm sắc đồng nhất từ đầu đến cuối bài.
+  4. TỰ KIỂM TRA: nghe lại từng câu bằng PhoWhisper (nhận dạng tiếng
+     Việt của VinAI). Câu đọc sai dấu, vấp, lặp hay bị cắt sẽ được đọc
+     lại tối đa 3 lần và giữ bản tốt nhất. Dòng "??" trong cửa sổ là
+     câu vẫn còn nghi lỗi -> nên nghe lại câu đó.
+  5. Cắt khoảng lặng thừa, fade chống tiếng "tách" giữa các câu.
+  6. Nghỉ theo dấu câu: phẩy ngắn, chấm vừa, xuống dòng dài, có dao
+     động nhẹ như người thật.
+  7. Cân âm lượng về -16 LUFS (chuẩn YouTube/podcast), chống vỡ tiếng.
+
+  Tùy chọn (mở cmd tại thư mục này):
+    3_DocVanBanDai.bat --giong giong_mau\ke_chuyen.wav
+    --toc-nghi 0.8   nghỉ ngắn hơn (nhịp nhanh, hợp Shorts)
+    --toc-nghi 1.3   nghỉ dài hơn (kể chuyện, thư giãn)
+    --so-lan 5       đọc lại nhiều lần hơn cho câu lỗi (chậm hơn)
+    --kiem-tra 0     tắt tự kiểm tra (nhanh gấp đôi, kém chắc chắn)
+    --max 150        đoạn ngắn hơn nếu thấy giọng bị lạc ở câu dài
+
+VIẾT KỊCH BẢN ĐỂ NGHE TỰ NHIÊN
+  - Viết như nói: câu ngắn 10-25 chữ, dùng từ nói ("nhé", "đấy", "nha").
+  - Dấu phẩy = chỗ lấy hơi; dấu chấm = hạ giọng; "?" và "!" tạo ngữ điệu.
+  - Mỗi ý một dòng -> có khoảng nghỉ dài giữa các ý.
+  - Tên riêng/từ tiếng Anh máy đọc sai -> thêm vào tu_dien.txt:
+       Samsung = sam sung
+  - Thẻ cảm xúc thử nghiệm của VieNeu: [cười] [thở dài] [hắng giọng]
+    (có thể không ổn định, dùng ít).
+
+NÂNG CẤP: GIỐNG GIỌNG GỐC HƠN NỮA (fine-tune LoRA)
+  Thu 10-30 phút giọng sạch của 1 người -> fine-tune LoRA trên RTX 3070 Ti
+  (cần ~6GB VRAM). Xem VieNeu-TTS\finetune\README.md hoặc nhờ Claude.
+
+PHÁP LÝ
+  Chỉ clone giọng của bạn hoặc người đã đồng ý. Ghi "Giọng đọc AI" trong
+  mô tả video khi giọng AI mô phỏng người thật (Luật AI, hiệu lực 1/3/2026).
+
+LỖI THƯỜNG GẶP
+  - "uv không nhận": đóng cửa sổ, mở lại, chạy lại file .bat.
+  - Báo không nạp được PhoWhisper: vẫn đọc bình thường, chỉ không tự
+    kiểm tra. Kiểm tra mạng (lần đầu cần tải ~500MB).
+  - Đọc sai dấu: kiểm tra .txt lưu UTF-8, thêm từ vào tu_dien.txt.

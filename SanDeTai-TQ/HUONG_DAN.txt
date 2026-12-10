@@ -1,0 +1,48 @@
+SĂN ĐỀ TÀI HOT TỪ MẠNG XÃ HỘI TRUNG QUỐC (chạy trên máy bạn)
+==========================================================
+Công cụ quét bảng xếp hạng hot CÔNG KHAI của Douyin, Kuaishou, Bilibili,
+Weibo, Zhihu, Baidu, Toutiao, Douban, Tieba, The Paper, 36Kr, IT之家;
+dịch tiêu đề sang tiếng Việt, lọc theo ngách của bạn và chấm điểm.
+Công cụ KHÔNG tải video/bài viết — dùng để chọn đề tài rồi tự làm nội dung.
+
+CÁC FILE
+  1_CaiDat.bat      cài 1 lần (Node.js, DailyHotApi, Python, model dịch)
+  3_SanDeTai.bat    quét ngay -> mở bảng đề tài trong trình duyệt
+  4_TuDongQuet.bat  tự quét mỗi 4 giờ (tích lũy lịch sử để thấy xu hướng)
+  5_TatTuDong.bat   tắt tự quét
+  2_ChayApiRieng.bat  chỉ dùng khi cần xem lỗi máy chủ bảng hot
+  cau_hinh.json     nguồn + từ khóa ngách (sửa bằng Notepad)
+
+KẾT QUẢ (thư mục ket_qua\)
+  bang_de_tai.html   bảng lọc được: tìm kiếm, lọc nền tảng, lọc chủ đề,
+                     "chỉ đề tài mới"; bấm "Mở" để xem trang gốc
+  de_tai_<ngày>.xlsx mỗi chủ đề 1 sheet, có link
+
+ĐIỂM ĐƯỢC TÍNH THẾ NÀO
+  + Thứ hạng trong bảng hot (cao = nhiều điểm)
+  + 25 điểm nếu đề tài vừa xuất hiện (MỚI)
+  + Điểm leo hạng so với lần quét trước (▲)
+  + Điểm bền vững: xuất hiện qua nhiều lần quét
+  + 15 điểm cho mỗi ngách của bạn mà đề tài khớp
+  => Chạy tự động vài ngày thì phần "MỚI" và "▲" mới chính xác.
+
+SỬA NGÁCH / TỪ KHÓA (cau_hinh.json)
+  "chu_de": mỗi ngách là 1 danh sách từ khóa tiếng Trung (và Việt).
+  Mẹo: thêm từ tiếng Trung giản thể, ví dụ ngách ô tô:
+     "Ô tô": ["汽车", "新能源", "比亚迪", "特斯拉", "电动车"]
+  "chi_hien_chu_de": true -> chỉ hiện đề tài thuộc ngách của bạn.
+  Bỏ bớt nguồn trong "nguon" nếu không cần.
+
+QUY TRÌNH ĐỀ XUẤT
+  1. Mở bang_de_tai.html, chọn "Chỉ đề tài thuộc ngách của tôi".
+  2. Chọn đề tài điểm cao, bấm "Mở" để hiểu bối cảnh.
+  3. Tự nghiên cứu thêm nguồn, viết kịch bản tiếng Việt riêng,
+     đọc bằng bộ VoiceAI-Local, dựng hình của bạn.
+
+LƯU Ý
+  - Bản dịch máy (opus-mt-zh-vi) chỉ để nắm ý; tiêu đề quan trọng nên
+    kiểm tra lại bằng Google Dịch.
+  - Nếu 1 nền tảng báo lỗi/0 mục: nền tảng đó đổi cấu trúc. Chạy
+    1_CaiDat.bat lại để cập nhật DailyHotApi bản mới nhất.
+  - Đăng lại nguyên video của người khác dễ bị YouTube/Facebook đánh
+    bản quyền hoặc tắt kiếm tiền vì "nội dung sử dụng lại".

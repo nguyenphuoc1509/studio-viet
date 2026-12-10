@@ -1,0 +1,256 @@
+# -*- coding: utf-8 -*-
+"""
+STUDIO VIET - phan mem chay local:
+  Tab 1  San de tai hot Trung Quoc (goi cong cu SanDeTai-TQ)
+  Tab 2  Thuyet minh + Vietsub cho video co san tren may (giong clone VieNeu)
+Mo: http://127.0.0.1:7861
+"""
+import json
+import shutil
+import subprocess
+import sys
+import time
+import webbrowser
+from datetime import datetime
+from pathlib import Path
+
+import gradio as gr
+import numpy as np
+import pandas as pd
+
+import xu_ly as X
+
+GOC = Path(__file__).resolve().parent
+SAN = GOC.parent / "SanDeTai-TQ"
+DU_AN = GOC / "du_an"
+CH = json.loads((GOC / "cau_hinh.json").read_text(encoding="utf-8-sig"))
+DUOI_AM = {".wav", ".mp3", ".flac", ".m4a", ".ogg"}
+COT = ["Bắt đầu", "Kết thúc", "Gốc", "Tiếng Việt"]
+
+# ---------------------------------------------------------------- san de tai
+
+def file_xlsx_moi():
+    ds = sorted((SAN / "ket_qua").glob("de_tai_*.xlsx"))
+    return ds[-1] if ds else None
+
+
+def doc_bang(chu_de: str):
+    f = file_xlsx_moi()
+    if not f:
+        return pd.DataFrame(), "Chưa có dữ liệu. Bấm 'Quét ngay'."
+    df = pd.read_excel(f, sheet_name="Tất cả")
+    if chu_de and chu_de != "Tất cả":
+        df = df[df["Chủ đề"].fillna("").str.contains(chu_de, regex=False)]
+    df = df[["Điểm", "Nền tảng", "Hạng", "Tiêu đề (Việt)", "Tiêu đề gốc", "Chủ đề", "Mới", "Link"]].head(300)
+    return df, f"Dữ liệu: {f.name} · {len(df)} đề tài"
+
+
+def quet(chu_de):
+    py = SAN / ".venv" / "Scripts" / "python.exe"
+    if not py.exists():
+        py = SAN / ".venv" / "bin" / "python"
+    if not py.exists():
+        yield pd.DataFrame(), "Chưa cài SanDeTai-TQ. Chạy Documents\\SanDeTai-TQ\\1_CaiDat.bat trước."
+        return
+    yield gr.update(), "Đang quét các bảng hot (1-3 phút)..."
+    r = subprocess.run([str(py), "san_de_tai.py", "--khong-mo"], cwd=SAN, capture_output=True,
+                       text=True, encoding="utf-8", errors="replace")
+    df, tt = doc_bang(chu_de)
+    yield df, (tt if r.returncode == 0 else f"Lỗi khi quét:\n{r.stdout[-800:]}\n{r.stderr[-800:]}")
+
+
+def mo_html():
+    p = SAN / "ket_qua" / "bang_de_tai.html"
+    if p.exists():
+        webbrowser.open(p.as_uri())
+
+# ---------------------------------------------------------------- thuyet minh
+
+def ds_giong():
+    tm = X.VOICE / "giong_mau"
+    return sorted(p.name for p in tm.iterdir() if p.suffix.lower() in DUOI_AM) if tm.exists() else []
+
+
+class Nhat:
+    def __init__(self):
+        self.dong = []
+
+    def __call__(self, s):
+        self.dong.append(f"[{datetime.now():%H:%M:%S}] {s}")
+
+    def __str__(self):
+        return "\n".join(self.dong[-40:])
+
+
+def buoc1(file, ngon_ngu, model, phong_cach):
+    nk = Nhat()
+    if not file:
+        yield None, None, "Chọn file video trước."
+        return
+    src = Path(file if isinstance(file, str) else file.name)
+    tm = DU_AN / f"{src.stem[:40]}_{datetime.now():%Y%m%d_%H%M%S}"
+    tm.mkdir(parents=True, exist_ok=True)
+    video = tm / f"goc{src.suffix.lower()}"
+    shutil.copy2(src, video)
+    try:
+        nk("Tách âm thanh...")
+        yield None, None, str(nk)
+        X.tach_am(video, tm / "am16k.wav", X.SR_ASR, 1)
+        t0 = time.time()
+        nk("Nhận dạng lời nói (Whisper)...")
+        yield None, None, str(nk)
+        doan = X.nhan_dang(tm / "am16k.wav", ngon_ngu, nk)
+        nk(f"Nhận dạng xong {len(doan)} câu ({time.time() - t0:.0f}s). Đang dịch...")
+        yield None, None, str(nk)
+        X.dich(doan, model.strip(), phong_cach, nk)
+        (tm / "doan.json").write_text(json.dumps(doan, ensure_ascii=False, indent=1), encoding="utf-8")
+        df = pd.DataFrame([[d["bd"], d["kt"], d["goc"], d["viet"]] for d in doan], columns=COT)
+        nk("XONG bước 1. Sửa bản dịch trong bảng nếu cần, rồi bấm Bước 2.")
+        yield df, str(tm), str(nk)
+    except Exception as e:
+        nk(f"LỖI: {e}")
+        yield None, str(tm), str(nk)
+
+
+def buoc2(df, tm, che_do, giong, tieng_goc, muc_nen, toc_max, gan_cung, song_ngu):
+    nk = Nhat()
+    if df is None or not tm:
+        yield None, None, "Làm Bước 1 trước."
+        return
+    tm = Path(tm)
+    video = next(tm.glob("goc.*"))
+    doan = []
+    for _, r in pd.DataFrame(df, columns=COT).iterrows():
+        try:
+            bd, kt = float(r["Bắt đầu"]), float(r["Kết thúc"])
+        except (TypeError, ValueError):
+            continue
+        viet = str(r["Tiếng Việt"] or "").strip()
+        if viet and kt > bd:
+            doan.append({"bd": bd, "kt": kt, "goc": str(r["Gốc"] or ""), "viet": viet})
+    if not doan:
+        yield None, None, "Bảng trống."
+        return
+    try:
+        info = X.thong_tin_video(video)
+        doc = info["h"] > info["w"]
+        srt = tm / "vietsub.srt"
+        X.ghi_srt(doan, srt, "viet", 28 if doc else 42, song_ngu=song_ngu)
+        nk(f"Đã xuất phụ đề {len(doan)} câu.")
+        yield None, str(srt), str(nk)
+
+        co_tm = che_do in ("Thuyết minh", "Thuyết minh + Vietsub")
+        co_sub = che_do in ("Vietsub", "Thuyết minh + Vietsub")
+
+        # am nen
+        X.tach_am(video, tm / "am48k.wav", X.SR_RA, 2)
+        nen_p = tm / "am48k.wav"
+        if tieng_goc == "Tách lời gốc, giữ nhạc nền":
+            nk("Tách lời gốc (Demucs, 1-3 phút)...")
+            yield None, str(srt), str(nk)
+            p = X.tach_loi(nen_p, tm, nk)
+            nen_p = p or nen_p
+            muc = muc_nen if p else min(muc_nen, -14)
+        elif tieng_goc == "Giảm nhỏ tiếng gốc":
+            muc = muc_nen
+        elif tieng_goc == "Tắt tiếng gốc":
+            muc = -120
+        else:
+            muc = 0
+        nen, sr = X.doc_wav(nen_p)
+        if nen.shape[1] == 1:
+            nen = np.repeat(nen, 2, axis=1)
+
+        giong_am = None
+        if co_tm:
+            if not giong:
+                raise RuntimeError("Chưa chọn giọng (bỏ file vào Documents\\VoiceAI-Local\\giong_mau).")
+            nk("Đọc thuyết minh bằng giọng clone (VieNeu)...")
+            yield None, str(srt), str(nk)
+            giong_am = X.thuyet_minh(doan, X.VOICE / "giong_mau" / giong, info["dai"], toc_max, tm, nk)
+        am = X.tron(giong_am, nen, muc if co_tm else (0 if tieng_goc == "Giữ nguyên" else muc))
+        X.ghi_wav(tm / "am_cuoi.wav", am, X.SR_RA)
+
+        ra = tm / f"KET_QUA_{che_do.replace(' + ', '_').replace(' ', '_')}.mp4"
+        nk("Xuất video...")
+        yield None, str(srt), str(nk)
+        X.xuat_video(video, tm / "am_cuoi.wav", srt if (co_sub and gan_cung) else None, ra, info, nk)
+        nk(f"XONG: {ra}")
+        yield str(ra), str(srt), str(nk)
+    except Exception as e:
+        nk(f"LỖI: {e}")
+        yield None, None, str(nk)
+
+
+def mo_thu_muc(tm):
+    if tm and Path(tm).exists():
+        subprocess.Popen(["explorer", str(Path(tm))]) if sys.platform == "win32" else None
+
+# ---------------------------------------------------------------- giao dien
+
+with gr.Blocks(title="Studio Việt") as app:
+    gr.Markdown("# Studio Việt\nSăn đề tài hot · Thuyết minh & Vietsub bằng giọng clone của bạn — chạy 100% trên máy.")
+    with gr.Tab("1 · Săn đề tài hot"):
+        with gr.Row():
+            cd = gr.Dropdown(["Tất cả"] + list(json.loads((SAN / "cau_hinh.json").read_text(encoding="utf-8-sig"))["chu_de"])
+                             if (SAN / "cau_hinh.json").exists() else ["Tất cả"], value="Tất cả", label="Chủ đề")
+            b_quet = gr.Button("Quét ngay", variant="primary")
+            b_html = gr.Button("Mở bảng đầy đủ (trình duyệt)")
+        tt_san = gr.Textbox(label="Trạng thái", lines=2)
+        bang = gr.Dataframe(wrap=True, interactive=False)
+        b_quet.click(quet, cd, [bang, tt_san])
+        cd.change(doc_bang, cd, [bang, tt_san])
+        b_html.click(mo_html)
+        app.load(doc_bang, cd, [bang, tt_san])
+
+    with gr.Tab("2 · Thuyết minh & Vietsub"):
+        gr.Markdown("Dùng cho video **bạn có quyền sử dụng** (của bạn, đã xin phép/mua bản quyền, hoặc giấy phép cho dùng lại).")
+        tm_state = gr.State("")
+        with gr.Row():
+            with gr.Column():
+                f_vid = gr.File(label="File video trên máy", file_types=["video"])
+                with gr.Row():
+                    nn = gr.Dropdown([("Tiếng Trung", "zh"), ("Tiếng Anh", "en"), ("Tiếng Nhật", "ja"),
+                                      ("Tiếng Hàn", "ko"), ("Tự nhận", "auto")], value="zh", label="Ngôn ngữ gốc")
+                    pc = gr.Dropdown(["kể chuyện cuốn hút, giàu cảm xúc", "trẻ trung, gần gũi như nói chuyện",
+                                      "trang trọng như bản tin", "hài hước, dí dỏm"],
+                                     value="kể chuyện cuốn hút, giàu cảm xúc", label="Giọng văn dịch", allow_custom_value=True)
+                mdl = gr.Textbox(CH.get("model_ollama", "qwen3:4b"), label="Model dịch (Ollama)")
+                b1 = gr.Button("Bước 1 · Nhận dạng & dịch", variant="primary")
+            with gr.Column():
+                log1 = gr.Textbox(label="Tiến trình", lines=12)
+        bang_dich = gr.Dataframe(headers=COT, datatype=["number", "number", "str", "str"],
+                                 interactive=True, wrap=True, label="Bản dịch (sửa trực tiếp được)")
+        with gr.Row():
+            che_do = gr.Radio(["Vietsub", "Thuyết minh", "Thuyết minh + Vietsub"],
+                              value="Thuyết minh + Vietsub", label="Chế độ")
+            gi = gr.Dropdown(ds_giong(), value=(ds_giong() or [None])[0], label="Giọng thuyết minh (VoiceAI-Local)")
+            b_lm = gr.Button("↻", scale=0)
+        with gr.Row():
+            tg = gr.Radio(["Tách lời gốc, giữ nhạc nền", "Giảm nhỏ tiếng gốc", "Tắt tiếng gốc", "Giữ nguyên"],
+                          value="Tách lời gốc, giữ nhạc nền", label="Tiếng gốc")
+            mn = gr.Slider(-30, 0, value=-8, step=1, label="Âm lượng nền (dB)")
+            tmx = gr.Slider(1.0, 1.5, value=1.3, step=0.05, label="Tăng tốc tối đa khi câu dài")
+        with gr.Row():
+            gc_ = gr.Checkbox(True, label="Gắn cứng phụ đề vào video")
+            sn = gr.Checkbox(False, label="Phụ đề song ngữ (Việt + gốc)")
+        b2 = gr.Button("Bước 2 · Tạo video", variant="primary")
+        with gr.Row():
+            v_ra = gr.Video(label="Kết quả")
+            with gr.Column():
+                f_srt = gr.File(label="Phụ đề .srt")
+                log2 = gr.Textbox(label="Tiến trình", lines=10)
+                b_tm = gr.Button("Mở thư mục dự án")
+        b1.click(buoc1, [f_vid, nn, mdl, pc], [bang_dich, tm_state, log1])
+        b2.click(buoc2, [bang_dich, tm_state, che_do, gi, tg, mn, tmx, gc_, sn], [v_ra, f_srt, log2])
+        b_lm.click(lambda: gr.update(choices=ds_giong()), None, gi)
+        b_tm.click(mo_thu_muc, tm_state)
+
+if __name__ == "__main__":
+    DU_AN.mkdir(exist_ok=True)
+    import os
+    kw = dict(server_name="127.0.0.1", server_port=7861, inbrowser=not os.environ.get("STUDIO_NO_BROWSER"))
+    try:
+        app.queue().launch(theme=gr.themes.Soft(), **kw)
+    except TypeError:
+        app.queue().launch(**kw)

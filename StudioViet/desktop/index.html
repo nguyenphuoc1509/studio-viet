@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline'; img-src * data:; frame-src *;">
+<title>Studio Việt</title>
+<style>
+:root{
+  --bg:#0f1115; --panel:#161a21; --panel2:#1c212a; --line:#262c37; --text:#e7eaf0; --mute:#8b93a3;
+  --accent:#fe2c55; --accent2:#25f4ee; --ok:#22c55e; --warn:#f59e0b; --chip:#232a35; --r:12px;
+}
+*{box-sizing:border-box} html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+  font:14px/1.45 "Segoe UI",system-ui,-apple-system,sans-serif;overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+.app{display:grid;grid-template-columns:84px 1fr;height:100vh}
+/* sidebar */
+nav{background:#0b0d11;border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:14px 0;gap:6px}
+.logo{width:44px;height:44px;border-radius:12px;background:linear-gradient(135deg,var(--accent),#ff8a3d);display:grid;place-items:center;font-weight:800;font-size:18px;margin-bottom:14px}
+.nav-btn{width:70px;padding:10px 0 8px;border:0;background:none;border-radius:12px;cursor:pointer;color:var(--mute);display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11.5px}
+.nav-btn svg{width:22px;height:22px}
+.nav-btn:hover{background:var(--panel);color:var(--text)}
+.nav-btn.on{background:var(--panel2);color:var(--text)}
+.nav-btn.on svg{color:var(--accent)}
+.spacer{flex:1}
+/* pages */
+main{position:relative;overflow:hidden}
+.page{position:absolute;inset:0;display:none;flex-direction:column}
+.page.on{display:flex}
+.head{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line);background:var(--panel)}
+.head h1{font-size:18px;margin:0;font-weight:650}
+.sub{color:var(--mute);font-size:12.5px}
+.grow{flex:1}
+.btn{border:1px solid var(--line);background:var(--panel2);padding:8px 14px;border-radius:10px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.btn:hover{border-color:#3a4252}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.btn.pri:hover{filter:brightness(1.08)}
+.btn.sm{padding:5px 10px;font-size:12.5px;border-radius:8px}
+.btn.icon{padding:6px 8px}
+.btn:disabled{opacity:.5;cursor:default}
+.filters{display:flex;gap:10px;padding:10px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap;align-items:center}
+.inp{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 12px;outline:none}
+.inp:focus{border-color:#4b5567}
+.search{flex:1;min-width:220px}
+.tog{display:inline-flex;align-items:center;gap:6px;color:var(--mute);cursor:pointer;user-select:none;font-size:13px}
+.tog input{accent-color:var(--accent)}
+/* hot layout */
+.split{flex:1;display:grid;grid-template-columns:minmax(380px,34%) 1fr;min-height:0}
+.list{overflow-y:auto;border-right:1px solid var(--line);padding:10px}
+.card{display:grid;grid-template-columns:46px 1fr;gap:10px;padding:11px 12px;border-radius:var(--r);cursor:pointer;border:1px solid transparent;margin-bottom:6px;background:var(--panel)}
+.card:hover{border-color:var(--line)}
+.card.sel{border-color:var(--accent);background:#1e1419}
+.score{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:13px;background:conic-gradient(var(--accent) calc(var(--p)*1%),#2a303b 0);position:relative}
+.score::after{content:attr(data-v);position:absolute;inset:4px;border-radius:50%;background:var(--panel);display:grid;place-items:center}
+.card.sel .score::after{background:#1e1419}
+.t-vi{font-weight:600;font-size:14.5px}
+.t-zh{color:var(--mute);font-size:12.5px;margin-top:1px}
+.meta{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;align-items:center;font-size:11.5px;color:var(--mute)}
+.chip{background:var(--chip);border-radius:20px;padding:1px 8px;font-size:11.5px;color:#c9cfdb}
+.plat{font-weight:600}
+.new{background:var(--accent);color:#fff;border-radius:5px;padding:0 6px;font-weight:700;font-size:10.5px}
+.up{color:var(--ok);font-weight:600}
+.tag{background:#16273a;color:#7cc0ff;border-radius:20px;padding:1px 8px}
+.empty{color:var(--mute);text-align:center;padding:60px 20px}
+.empty b{display:block;color:var(--text);font-size:16px;margin-bottom:6px}
+/* browser pane */
+.pane{display:flex;flex-direction:column;min-width:0;min-height:0}
+.bbar{display:flex;gap:6px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--panel)}
+.url{flex:1;min-width:120px}
+.bbar .ttl{flex:1;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+webview,.wv{flex:1;width:100%;border:0;background:#fff}
+.ph{flex:1;display:grid;place-items:center;color:var(--mute);background:var(--bg);text-align:center;padding:30px}
+.ph svg{width:56px;height:56px;color:#3a4252;margin-bottom:10px}
+/* ideas */
+.tablewrap{flex:1;overflow:auto;padding:14px 18px}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:600;font-size:12.5px;position:sticky;top:0;background:var(--bg)}
+td .inp{padding:5px 8px;border-radius:8px;width:100%}
+.stats{display:flex;gap:8px}
+.st{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:4px 10px;font-size:12.5px}
+.st b{margin-left:4px}
+/* studio overlay */
+.overlay{position:absolute;inset:0;display:grid;place-items:center;background:var(--bg);z-index:2;text-align:center;color:var(--mute)}
+.spin{width:38px;height:38px;border:3px solid #2a303b;border-top-color:var(--accent);border-radius:50%;animation:s 1s linear infinite;margin:0 auto 14px}
+@keyframes s{to{transform:rotate(360deg)}}
+/* log + toast */
+.log{position:absolute;right:16px;bottom:16px;width:420px;max-height:220px;overflow:auto;background:#0b0d11;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font:12px/1.5 Consolas,monospace;color:#9aa3b2;display:none;z-index:5;white-space:pre-wrap}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#232a35;border:1px solid var(--line);padding:10px 16px;border-radius:12px;opacity:0;transition:.25s;pointer-events:none;z-index:9}
+.toast.on{opacity:1}
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:#2a303b;border-radius:10px;border:2px solid var(--bg)}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav>
+    <div class="logo">SV</div>
+    <button class="nav-btn on" data-page="hot" title="Đề tài hot">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c1 4 5 5.5 5 10a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-5.5 1-8.5z"/></svg>Đề tài hot</button>
+    <button class="nav-btn" data-page="douyin" title="Douyin">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 12a4 4 0 1 0 4 4V3c.5 2.5 2.5 4.5 5 5"/></svg>Douyin</button>
+    <button class="nav-btn" data-page="studio" title="Thuyết minh & Vietsub">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 13h4M12 13h6M6 16h8"/></svg>Thuyết minh</button>
+    <button class="nav-btn" data-page="ideas" title="Ý tưởng đã lưu">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>Ý tưởng</button>
+    <div class="spacer"></div>
+    <button class="nav-btn" id="btnFolder" title="Mở thư mục dự án">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Dự án</button>
+  </nav>
+
+  <main>
+    <!-- ============ DE TAI HOT ============ -->
+    <section class="page on" id="p-hot">
+      <div class="head">
+        <h1>Đề tài hot Trung Quốc</h1>
+        <span class="sub" id="hotInfo">Chưa có dữ liệu</span>
+        <div class="grow"></div>
+        <button class="btn" id="btnLog">Nhật ký</button>
+        <button class="btn pri" id="btnScan">⟳ Quét ngay</button>
+      </div>
+      <div class="filters">
+        <input class="inp search" id="q" placeholder="Tìm đề tài (tiếng Việt hoặc tiếng Trung)…">
+        <select class="inp" id="fTopic"><option value="">Mọi chủ đề</option><option value="__mine">★ Ngách của tôi</option></select>
+        <select class="inp" id="fPlat"><option value="">Mọi nền tảng</option></select>
+        <select class="inp" id="fSort">
+          <option value="diem">Sắp theo điểm</option><option value="up">Đang leo hạng</option>
+          <option value="hot">Độ hot</option><option value="so_lan">Bền vững nhất</option>
+        </select>
+        <label class="tog"><input type="checkbox" id="fNew"> Chỉ đề tài mới</label>
+      </div>
+      <div class="split">
+        <div class="list" id="list"></div>
+        <div class="pane">
+          <div class="bbar">
+            <button class="btn icon" id="pvBack" title="Lùi">←</button>
+            <button class="btn icon" id="pvFwd" title="Tiến">→</button>
+            <button class="btn icon" id="pvReload" title="Tải lại">⟳</button>
+            <span class="ttl" id="pvTitle">Chọn một đề tài để xem</span>
+            <button class="btn sm" id="pvDouyin" disabled>Tìm trên Douyin</button>
+            <button class="btn sm" id="pvBili" disabled>Bilibili</button>
+            <button class="btn sm" id="pvOrig" disabled>Trang gốc</button>
+            <button class="btn sm pri" id="pvSave" disabled>★ Lưu ý tưởng</button>
+          </div>
+          <div class="ph" id="pvPh"><div>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/></svg>
+            <div>Bấm vào một đề tài bên trái để xem ngay tại đây.<br>Đăng nhập Douyin một lần ở tab <b>Douyin</b> — khung này dùng chung đăng nhập.</div>
+          </div></div>
+          <webview id="pv" class="wv" partition="persist:douyin" style="display:none" allowpopups></webview>
+        </div>
+      </div>
+      <div class="log" id="log"></div>
+    </section>
+
+    <!-- ============ DOUYIN ============ -->
+    <section class="page" id="p-douyin">
+      <div class="bbar">
+        <button class="btn icon" id="dyBack">←</button>
+        <button class="btn icon" id="dyFwd">→</button>
+        <button class="btn icon" id="dyReload">⟳</button>
+        <button class="btn sm" id="dyHome">Trang chủ</button>
+        <button class="btn sm" id="dyHot">Bảng hot</button>
+        <input class="inp url" id="dyUrl" placeholder="Dán link hoặc gõ từ khóa để tìm trên Douyin rồi Enter">
+        <button class="btn sm" id="dyExt" title="Mở bằng trình duyệt ngoài">↗</button>
+      </div>
+      <webview id="dy" class="wv" partition="persist:douyin" allowpopups></webview>
+    </section>
+
+    <!-- ============ STUDIO ============ -->
+    <section class="page" id="p-studio">
+      <div class="bbar">
+        <span class="ttl">Thuyết minh & Vietsub — cho video bạn có quyền sử dụng</span>
+        <button class="btn sm" id="stReload">⟳ Tải lại</button>
+        <button class="btn sm" id="stFolder">Mở thư mục kết quả</button>
+      </div>
+      <div style="position:relative;flex:1;display:flex">
+        <div class="overlay" id="stOv"><div><div class="spin"></div><div id="stMsg">Đang khởi động công cụ (lần đầu 20–60 giây)…</div></div></div>
+        <webview id="st" class="wv"></webview>
+      </div>
+    </section>
+
+    <!-- ============ Y TUONG ============ -->
+    <section class="page" id="p-ideas">
+      <div class="head">
+        <h1>Ý tưởng đã lưu</h1>
+        <div class="stats" id="ideaStats"></div>
+        <div class="grow"></div>
+        <button class="btn" id="btnCsv">Xuất CSV</button>
+      </div>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th style="width:92px">Ngày</th><th style="width:150px">Trạng thái</th><th>Đề tài</th><th style="width:28%">Ghi chú</th><th style="width:130px"></th></tr></thead>
+          <tbody id="ideaBody"></tbody>
+        </table>
+        <div class="empty" id="ideaEmpty"><b>Chưa có ý tưởng nào</b>Ở tab Đề tài hot, chọn đề tài và bấm ★ Lưu ý tưởng.</div>
+      </div>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const api = window.api;
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const toast = (m) => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2200); };
+const PLAT_COLOR = { Douyin: '#fe2c55', Kuaishou: '#ff7a00', Bilibili: '#00a1d6', Weibo: '#e6162d', Zhihu: '#0084ff', Baidu: '#2932e1', Toutiao: '#f04142' };
+const STATUS = ['Mới', 'Đang nghiên cứu', 'Đang viết', 'Đã làm', 'Bỏ'];
+
+function hotNum(h) {
+  const n = Number(h);
+  if (!isFinite(n) || !n) return h ? String(h) : '';
+  if (n >= 1e8) return (n / 1e8).toFixed(1).replace('.', ',') + ' trăm triệu';
+  if (n >= 1e6) return (n / 1e6).toFixed(1).replace('.', ',') + ' triệu';
+  if (n >= 1e3) return Math.round(n / 1e3) + ' nghìn';
+  return String(n);
+}
+
+/* ---------- dieu huong ---------- */
+const loaded = {};
+document.querySelectorAll('.nav-btn[data-page]').forEach((b) => b.onclick = () => go(b.dataset.page));
+function go(p) {
+  document.querySelectorAll('.nav-btn[data-page]').forEach((b) => b.classList.toggle('on', b.dataset.page === p));
+  document.querySelectorAll('.page').forEach((s) => s.classList.toggle('on', s.id === 'p-' + p));
+  if (p === 'douyin' && !loaded.dy) { loaded.dy = 1; $('#dy').src = 'https://www.douyin.com/'; }
+  if (p === 'studio' && !loaded.st) { loaded.st = 1; startStudio(); }
+  if (p === 'ideas') renderIdeas();
+}
+$('#btnFolder').onclick = () => api.openFolder('du_an');
+
+/* ---------- de tai ---------- */
+let DATA = { ds: [], chu_de: [] }, view = [], cur = null;
+async function loadTopics() {
+  DATA = await api.getTopics();
+  $('#hotInfo').textContent = DATA.luc ? `Quét lúc ${DATA.luc} · ${DATA.ds.length} đề tài · ${DATA.ds.filter((x) => x.moi).length} mới` : 'Chưa có dữ liệu — bấm Quét ngay';
+  const ft = $('#fTopic'), fp = $('#fPlat');
+  ft.length = 2; (DATA.chu_de || []).forEach((c) => ft.add(new Option(c, c)));
+  fp.length = 1; [...new Set(DATA.ds.map((x) => x.nen_tang))].forEach((p) => fp.add(new Option(p, p)));
+  render();
+}
+function render() {
+  const q = $('#q').value.trim().toLowerCase(), t = $('#fTopic').value, p = $('#fPlat').value, nw = $('#fNew').checked, so = $('#fSort').value;
+  view = DATA.ds.filter((x) => (!q || (x.vi + ' ' + x.zh).toLowerCase().includes(q))
+    && (!t || (t === '__mine' ? x.chu_de.length : x.chu_de.includes(t))) && (!p || x.nen_tang === p) && (!nw || x.moi));
+  const key = { diem: (x) => x.diem, up: (x) => x.doi_hang, hot: (x) => Number(x.hot) || 0, so_lan: (x) => x.so_lan }[so];
+  view.sort((a, b) => key(b) - key(a));
+  const max = Math.max(1, ...DATA.ds.map((x) => x.diem));
+  $('#list').innerHTML = view.length ? view.slice(0, 500).map((x, i) => `
+    <div class="card ${cur === x ? 'sel' : ''}" data-i="${i}">
+      <div class="score" style="--p:${Math.round(x.diem / max * 100)}" data-v="${Math.round(x.diem)}"></div>
+      <div>
+        <div class="t-vi">${esc(x.vi || x.zh)}</div>
+        ${x.vi ? `<div class="t-zh">${esc(x.zh)}</div>` : ''}
+        <div class="meta">
+          <span class="chip plat" style="color:${PLAT_COLOR[x.nen_tang] || '#c9cfdb'}">${esc(x.nen_tang)}</span>
+          <span>#${x.hang}</span>
+          ${x.hot ? `<span>🔥 ${esc(hotNum(x.hot))}</span>` : ''}
+          ${x.moi ? '<span class="new">MỚI</span>' : ''}
+          ${x.doi_hang > 0 ? `<span class="up">▲${x.doi_hang}</span>` : ''}
+          ${x.chu_de.map((c) => `<span class="tag">${esc(c)}</span>`).join('')}
+        </div>
+      </div>
+    </div>`).join('') : `<div class="empty"><b>${DATA.ds.length ? 'Không có đề tài khớp bộ lọc' : 'Chưa có dữ liệu'}</b>${DATA.ds.length ? 'Thử bỏ bớt bộ lọc.' : 'Bấm “Quét ngay” để lấy bảng hot mới nhất.'}</div>`;
+}
+$('#list').onclick = (e) => {
+  const c = e.target.closest('.card'); if (!c) return;
+  cur = view[+c.dataset.i]; render(); preview(cur.url);
+  $('#pvTitle').textContent = cur.vi || cur.zh;
+  ['#pvDouyin', '#pvBili', '#pvOrig', '#pvSave'].forEach((s) => $(s).disabled = false);
+};
+function preview(url) { $('#pvPh').style.display = 'none'; const w = $('#pv'); w.style.display = 'flex'; w.src = url; }
+const kw = () => encodeURIComponent(cur.zh);
+$('#pvDouyin').onclick = () => preview('https://www.douyin.com/search/' + kw());
+$('#pvBili').onclick = () => preview('https://search.bilibili.com/all?keyword=' + kw());
+$('#pvOrig').onclick = () => preview(cur.url);
+$('#pvBack').onclick = () => { try { $('#pv').goBack(); } catch (_) {} };
+$('#pvFwd').onclick = () => { try { $('#pv').goForward(); } catch (_) {} };
+$('#pvReload').onclick = () => { try { $('#pv').reload(); } catch (_) {} };
+$('#pvSave').onclick = async () => {
+  await api.ideas.save({ vi: cur.vi, zh: cur.zh, nen_tang: cur.nen_tang, chu_de: cur.chu_de, url: cur.url, trang_thai: 'Mới', ghi_chu: '' });
+  toast('Đã lưu vào Ý tưởng');
+};
+['#q', '#fTopic', '#fPlat', '#fNew', '#fSort'].forEach((s) => $(s).addEventListener('input', render));
+
+const logEl = $('#log');
+$('#btnLog').onclick = () => logEl.style.display = logEl.style.display === 'block' ? 'none' : 'block';
+api.onScanLog((s) => { logEl.textContent += s; logEl.scrollTop = 1e9; });
+$('#btnScan').onclick = async () => {
+  const b = $('#btnScan'); b.disabled = true; b.textContent = 'Đang quét…';
+  logEl.textContent = ''; logEl.style.display = 'block';
+  const r = await api.scan();
+  b.disabled = false; b.textContent = '⟳ Quét ngay';
+  toast(r.ok ? 'Quét xong' : r.msg);
+  if (r.ok) { await loadTopics(); setTimeout(() => logEl.style.display = 'none', 1500); }
+};
+
+/* ---------- douyin ---------- */
+const dy = $('#dy');
+$('#dyBack').onclick = () => dy.goBack();
+$('#dyFwd').onclick = () => dy.goForward();
+$('#dyReload').onclick = () => dy.reload();
+$('#dyHome').onclick = () => dy.loadURL('https://www.douyin.com/');
+$('#dyHot').onclick = () => dy.loadURL('https://www.douyin.com/hot');
+$('#dyExt').onclick = () => api.openExternal(dy.getURL());
+$('#dyUrl').onkeydown = (e) => {
+  if (e.key !== 'Enter') return;
+  const v = e.target.value.trim(); if (!v) return;
+  dy.loadURL(/^https?:\/\//.test(v) ? v : 'https://www.douyin.com/search/' + encodeURIComponent(v));
+};
+dy.addEventListener('did-navigate', (e) => $('#dyUrl').value = e.url);
+dy.addEventListener('did-navigate-in-page', (e) => $('#dyUrl').value = e.url);
+
+/* ---------- studio ---------- */
+async function startStudio() {
+  $('#stOv').style.display = 'grid'; $('#stMsg').textContent = 'Đang khởi động công cụ (lần đầu 20–60 giây)…';
+  const r = await api.startStudio();
+  if (r.ok) { $('#st').src = 'http://127.0.0.1:7861'; setTimeout(() => $('#stOv').style.display = 'none', 400); }
+  else { $('#stMsg').innerHTML = esc(r.msg) + '<br><br><button class="btn" onclick="startStudio()">Thử lại</button>'; document.querySelector('#stOv .spin').style.display = 'none'; }
+}
+$('#stReload').onclick = () => { $('#st').reload(); };
+$('#stFolder').onclick = () => api.openFolder('du_an');
+
+/* ---------- y tuong ---------- */
+async function renderIdeas(ds) {
+  ds = ds || await api.ideas.list();
+  $('#ideaEmpty').style.display = ds.length ? 'none' : 'block';
+  $('#ideaStats').innerHTML = STATUS.map((s) => `<span class="st">${s}<b>${ds.filter((x) => x.trang_thai === s).length}</b></span>`).join('');
+  $('#ideaBody').innerHTML = ds.map((x) => `
+    <tr data-id="${x.id}">
+      <td class="sub">${esc(x.ngay)}</td>
+      <td><select class="inp" data-f="trang_thai">${STATUS.map((s) => `<option ${s === x.trang_thai ? 'selected' : ''}>${s}</option>`).join('')}</select></td>
+      <td><div class="t-vi">${esc(x.vi || x.zh)}</div><div class="t-zh">${esc(x.zh)}</div>
+        <div class="meta"><span class="chip plat" style="color:${PLAT_COLOR[x.nen_tang] || '#c9cfdb'}">${esc(x.nen_tang)}</span>${(x.chu_de || []).map((c) => `<span class="tag">${esc(c)}</span>`).join('')}</div></td>
+      <td><input class="inp" data-f="ghi_chu" value="${esc(x.ghi_chu)}" placeholder="Góc nhìn, nguồn, ý tưởng kịch bản…"></td>
+      <td><button class="btn sm" data-a="open">Xem</button> <button class="btn sm" data-a="del">Xóa</button></td>
+    </tr>`).join('');
+}
+$('#ideaBody').addEventListener('change', async (e) => {
+  const f = e.target.dataset.f; if (!f) return;
+  const id = e.target.closest('tr').dataset.id;
+  renderIdeas(await api.ideas.save({ id, [f]: e.target.value }));
+});
+$('#ideaBody').addEventListener('click', async (e) => {
+  const a = e.target.dataset.a; if (!a) return;
+  const id = e.target.closest('tr').dataset.id;
+  const ds = await api.ideas.list(); const x = ds.find((i) => i.id === id);
+  if (a === 'del' && confirm('Xóa ý tưởng này?')) renderIdeas(await api.ideas.remove(id));
+  if (a === 'open') { go('hot'); cur = { ...x, diem: 0 }; $('#pvTitle').textContent = x.vi || x.zh; ['#pvDouyin', '#pvBili', '#pvOrig', '#pvSave'].forEach((s) => $(s).disabled = false); preview(x.url); }
+});
+$('#btnCsv').onclick = async () => toast('Đã xuất: ' + await api.ideas.exportCsv());
+
+loadTopics();
+</script>
+</body>
+</html>

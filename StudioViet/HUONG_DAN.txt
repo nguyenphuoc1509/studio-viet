@@ -1,0 +1,71 @@
+STUDIO VIỆT — SĂN ĐỀ TÀI · THUYẾT MINH · VIETSUB (chạy 100% trên máy)
+=====================================================================
+Cần cài trước theo thứ tự:
+  1. Documents\VoiceAI-Local\1_CaiDat.bat   (giọng clone VieNeu)
+  2. Documents\SanDeTai-TQ\1_CaiDat.bat     (săn đề tài - tùy chọn)
+  3. Documents\StudioViet\1_CaiDat.bat      (ffmpeg, Ollama + model dịch,
+                                             Whisper, Demucs, giao diện)
+Mở phần mềm: 2_MoStudio.bat -> trình duyệt mở http://127.0.0.1:7861
+
+ỨNG DỤNG DESKTOP (khuyên dùng): 3_MoStudioDesktop.bat
+  Cửa sổ riêng, thanh bên trái có 4 mục:
+  🔥 Đề tài hot  : danh sách đề tài (trái) + trình duyệt xem ngay (phải).
+                   Bấm đề tài -> xem trang hot; "Tìm trên Douyin" để xem
+                   các video cùng chủ đề; "★ Lưu ý tưởng" để lưu lại.
+                   Lọc theo chủ đề / nền tảng / chỉ mới; sắp theo điểm,
+                   leo hạng, độ hot, bền vững. "Quét ngay" lấy bảng mới.
+  ♪ Douyin       : trình duyệt Douyin đầy đủ. Bấm Đăng nhập (登录) trên
+                   trang và tự quét mã QR bằng app Douyin trên điện thoại.
+                   Đăng nhập được lưu cho các lần sau và dùng chung với
+                   khung xem ở mục Đề tài hot. Ô địa chỉ: dán link hoặc gõ
+                   từ khóa rồi Enter để tìm.
+  ▭ Thuyết minh  : công cụ thuyết minh & vietsub (tự khởi động).
+  ☆ Ý tưởng      : đề tài đã lưu, đổi trạng thái (Mới -> Đang viết ->
+                   Đã làm), ghi chú góc nhìn, xuất CSV.
+  Ứng dụng chỉ để xem và nghiên cứu, không có chức năng tải video.
+
+BẢN WEB (2_MoStudio.bat) — TAB 1 · SĂN ĐỀ TÀI HOT
+  Bấm "Quét ngay" -> bảng đề tài hot từ Douyin, Weibo, Bilibili... đã dịch
+  sang tiếng Việt, chấm điểm, lọc theo ngách. Dùng để chọn đề tài rồi tự
+  làm nội dung của bạn.
+
+TAB 2 · THUYẾT MINH & VIETSUB (video bạn có quyền sử dụng)
+  Bước 1 · Nhận dạng & dịch
+    - Chọn file video trên máy, ngôn ngữ gốc, giọng văn dịch.
+    - Whisper large-v3-turbo nghe lời gốc kèm thời gian.
+    - Qwen3 (qua Ollama, chạy offline) dịch tự nhiên, mỗi câu được giới
+      hạn độ dài để đọc kịp trong thời lượng gốc. Không có Ollama thì
+      tự dùng bộ dịch dự phòng opus-mt (kém mượt hơn).
+    - Bảng bản dịch hiện ra: SỬA TRỰC TIẾP câu dịch, tên riêng, xưng hô.
+      Đây là bước quyết định chất lượng — nên đọc lướt 1 lượt.
+  Bước 2 · Tạo video
+    - Chế độ: Vietsub / Thuyết minh / Thuyết minh + Vietsub.
+    - Giọng thuyết minh: lấy từ VoiceAI-Local\giong_mau (bấm ↻ để tải lại).
+    - Tiếng gốc:
+        Tách lời gốc, giữ nhạc nền  (Demucs - đẹp nhất, chậm hơn)
+        Giảm nhỏ tiếng gốc          (nhanh)
+        Tắt tiếng gốc / Giữ nguyên
+    - Âm nền tự hạ thêm khi có giọng thuyết minh (ducking).
+    - Câu tiếng Việt dài hơn chỗ trống -> tự tăng tốc nhẹ (giữ cao độ),
+      tối đa theo thanh trượt (mặc định 1.3x).
+    - Gắn cứng phụ đề: chữ trắng viền đen, tự chỉnh cỡ cho video dọc/ngang.
+      Xuất bằng NVENC của RTX 3070 Ti (nhanh), không được thì dùng CPU.
+  Kết quả: Documents\StudioViet\du_an\<tên>_<giờ>\
+    KET_QUA_*.mp4, vietsub.srt, doan.json (bản dịch)
+
+THỜI GIAN THAM KHẢO (RTX 3070 Ti, video 1 phút — ước lượng, chưa đo)
+  Nhận dạng ~10-20s · Dịch ~20-40s · Tách lời ~30-60s · Thuyết minh ~30-60s
+
+VRAM 8GB: mỗi bước nạp model xong sẽ giải phóng, không chạy chồng.
+  Tắt game/ứng dụng nặng khi xử lý. Ollama giữ model trong VRAM ~5 phút
+  sau khi dịch; nếu báo hết VRAM ở bước thuyết minh, chờ 5 phút rồi chạy
+  lại Bước 2.
+
+ĐỔI MODEL DỊCH
+  cau_hinh.json -> "model_ollama". Ví dụ "qwen3:8b" dịch hay hơn nhưng
+  cần ~6GB VRAM (tải: mở cmd, gõ  ollama pull qwen3:8b).
+
+LƯU Ý BẢN QUYỀN
+  Chỉ dùng cho video của bạn, video đã xin phép/mua bản quyền, hoặc có
+  giấy phép cho dùng lại. Ghi "Giọng đọc AI" khi dùng giọng clone mô phỏng
+  người thật (Luật AI, hiệu lực 1/3/2026).

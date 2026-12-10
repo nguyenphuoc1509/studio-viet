@@ -1,0 +1,24 @@
+# Moi truong va thu vien tai khi cai dat
+.venv/
+node_modules/
+__pycache__/
+*.pyc
+VoiceAI-Local/VieNeu-TTS/
+SanDeTai-TQ/DailyHotApi/
+
+# Du lieu ca nhan va ket qua
+VoiceAI-Local/giong_mau/*
+!VoiceAI-Local/giong_mau/.gitkeep
+VoiceAI-Local/ket_qua/
+SanDeTai-TQ/ket_qua/
+SanDeTai-TQ/lich_su.db
+StudioViet/du_an/
+StudioViet/y_tuong.json
+StudioViet/y_tuong.csv
+
+# He dieu hanh
+Thumbs.db
+Desktop.ini
+.DS_Store
+VoiceAI-Local/van_ban/*
+!VoiceAI-Local/van_ban/vi_du.txt
