@@ -459,7 +459,7 @@ def doc_phu_de(video: Path, tm: Path, nn: str = "zh", tren: float = 0.62, duoi: 
     # 4) Luu vung: o chu tung cau + vung chung (vi tri hay gap) de du phong
     if cau_hop:
         med = lambda k: float(np.median([c[k] for c in cau_hop]))
-        vung = {"W": W, "H": H, "cao_dong": round(cao, 1), "cau": cau_hop}
+        vung = {"W": W, "H": H, "cao_dong": round(cao, 1), "fps": fps, "cau": cau_hop}
         x0, x1 = max(0, med("x0") - cao * 0.4), min(W, med("x1") + cao * 0.4)
         yy1 = min(H, day_mode + cao * 0.3)
         yy0 = max(0, yy1 - cao * 1.6)
@@ -908,8 +908,11 @@ def _chia_dong(chu: str, n: int) -> list[str]:
     return dong
 
 
+MAU_KHUNG = {"trang": ("&H00F4F4F4", "&H00141414"), "den": ("&H00141414", "&H00FFFFFF")}  # (khung, chu) dang BGR
+
+
 def ghi_ass_che(doan: list[dict], p: Path, vung: dict, do_dam: float = 1.0, co_chu: float = 1.0,
-                vien_mo: bool = False):
+                vien_mo: bool = False, mau: str = "trang"):
     """Khung nen nam DUNG o chu goc cua tung cau (khong tran ra hinh); chu Viet tu co cho vua khung."""
     W, H = vung["W"], vung["H"]
     cao_dong = vung.get("cao_dong") or vung["h"] / 1.6
@@ -927,15 +930,30 @@ def ghi_ass_che(doan: list[dict], p: Path, vung: dict, do_dam: float = 1.0, co_c
             return tot["x0"], tot["y0"], tot["x1"], tot["y1"]
         return vung["x"], vung["y"], vung["x"] + vung["w"], vung["y"] + vung["h"]
 
+    dem = cao_dong * 0.22
+
+    def khung_cua(gx0, gy0, gx1, gy1):
+        return max(0, gx0 - dem), max(0, gy0 - dem * 0.7), min(W, gx1 + dem), min(H, gy1 + dem * 0.7)
+
+    def ve_khung(kx0, ky0, kx1, ky1, bd_s, kt_s):
+        kw_, kh_ = int(kx1 - kx0), int(ky1 - ky0)
+        r = int(min(kh_, kw_) * 0.18)
+        hinh = (f"m {r} 0 l {kw_ - r} 0 b {kw_} 0 {kw_} 0 {kw_} {r} l {kw_} {kh_ - r} b {kw_} {kh_} {kw_} {kh_} "
+                f"{kw_ - r} {kh_} l {r} {kh_} b 0 {kh_} 0 {kh_} 0 {kh_ - r} l 0 {r} b 0 0 0 0 {r} 0")
+        return (f"Dialogue: 0,{_ass_tg(bd_s)},{_ass_tg(kt_s)},Khung,,0,0,0,,"
+                f"{{\\an7\\pos({int(kx0)},{int(ky0)})\\p1\\1a&H{alpha}&}}{hinh}{{\\p0}}")
+
     dong_ass = []
+    # khung theo thoi gian cua chinh phu de goc (che du khi cau Viet lech gio)
+    lech = 1.0 / float(vung.get("fps") or 3)  # phu de hien giua 2 khung quet -> mo khung som 1 nhip
+    for c in cau_goc:
+        dong_ass.append(ve_khung(*khung_cua(c["x0"], c["y0"], c["x1"], c["y1"]), c["bd"] - lech, c["kt"] + lech * 0.5))
     for d in doan:
         chu = d["viet"].replace("\n", " ").strip()
         if not chu:
             continue
         gx0, gy0, gx1, gy1 = o_goc(d["bd"], d["kt"])
-        dem = cao_dong * 0.22
-        kx0, ky0 = max(0, gx0 - dem), max(0, gy0 - dem * 0.7)
-        kx1, ky1 = min(W, gx1 + dem), min(H, gy1 + dem * 0.7)
+        kx0, ky0, kx1, ky1 = khung_cua(gx0, gy0, gx1, gy1)
         bw, bh = kx1 - kx0, ky1 - ky0
         trong_w, trong_h = bw - dem * 1.2, bh - dem * 0.5
         fs_tran = cao_dong * 0.95 * co_chu  # khong to hon dong chu goc
@@ -956,12 +974,8 @@ def ghi_ass_che(doan: list[dict], p: Path, vung: dict, do_dam: float = 1.0, co_c
             fs = min(fs_min, trong_h / (len(dong) * 1.12))
             ep = max(60, int(trong_w * 100 / max(rong100 * fs / 100, 1)))
             ep = min(ep, 100)
-        kw_, kh_ = int(bw), int(bh)
-        r = int(min(kh_, kw_) * 0.18)
-        khung = (f"m {r} 0 l {kw_ - r} 0 b {kw_} 0 {kw_} 0 {kw_} {r} l {kw_} {kh_ - r} b {kw_} {kh_} {kw_} {kh_} "
-                 f"{kw_ - r} {kh_} l {r} {kh_} b 0 {kh_} 0 {kh_} 0 {kh_ - r} l 0 {r} b 0 0 0 0 {r} 0")
+        dong_ass.append(ve_khung(kx0, ky0, kx1, ky1, d["bd"], d["kt"]))
         bd, kt = _ass_tg(d["bd"]), _ass_tg(d["kt"])
-        dong_ass.append(f"Dialogue: 0,{bd},{kt},Khung,,0,0,0,,{{\\an7\\pos({int(kx0)},{int(ky0)})\\p1\\1a&H{alpha}&}}{khung}{{\\p0}}")
         noi = "\\N".join(dong)
         dong_ass.append(f"Dialogue: 1,{bd},{kt},Chu,,0,0,0,,{{\\an5\\pos({int(kx0 + bw / 2)},{int(ky0 + bh / 2)})"
                         f"\\fs{max(1, int(fs))}\\fscx{ep}\\q2}}{noi}")
@@ -974,8 +988,8 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Khung,Arial,20,&H00141414,&H00141414,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
-Style: Chu,Arial,40,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,{2 if vien_mo else 0.8},0,5,0,0,0,1
+Style: Khung,Arial,20,{MAU_KHUNG.get(mau, MAU_KHUNG["trang"])[0]},&H00000000,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
+Style: Chu,Arial,40,{MAU_KHUNG.get(mau, MAU_KHUNG["trang"])[1]},&H00000000,{MAU_KHUNG.get(mau, MAU_KHUNG["trang"])[0]},&H00000000,-1,0,0,0,100,100,0,0,1,{0 if mau == "trang" else 0.8},0,5,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -1074,7 +1088,8 @@ def tron(giong: np.ndarray | None, nen: np.ndarray, muc_nen_db: float) -> np.nda
 
 
 def xuat_video(video: Path, am: Path, srt: Path | None, ra: Path, info: dict, cb=None, vung: dict | None = None,
-               doan: list | None = None, kieu_che: str = "khung", do_dam: float = 1.0, co_chu: float = 1.0):
+               doan: list | None = None, kieu_che: str = "khung", do_dam: float = 1.0, co_chu: float = 1.0,
+               mau: str = "trang"):
     doc = info["h"] > info["w"]
     loc = []
     ass = None
@@ -1098,7 +1113,7 @@ def xuat_video(video: Path, am: Path, srt: Path | None, ra: Path, info: dict, cb
             loc.append(f"[0:v]crop={w}:{h}:{x}:{y},boxblur=lr={lr}:lp=4:cr={cr}:cp=4[mo];[0:v][mo]overlay={x}:{y}{bat}")
         if srt is not None and doan:
             ass = ghi_ass_che(doan, srt.with_suffix(".ass"), vung,
-                              do_dam=do_dam if kieu_che == "khung" else min(do_dam, 0.45), co_chu=co_chu)
+                              do_dam=do_dam if kieu_che == "khung" else min(do_dam, 0.45), co_chu=co_chu, mau=mau)
             loc.append(f"subtitles={ass.name}" if loc else f"[0:v]subtitles={ass.name}")
             if len(loc) == 2:
                 loc = [loc[0] + "," + loc[1]]
