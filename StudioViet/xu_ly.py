@@ -866,16 +866,56 @@ def _boc_dong(chu: str, toi_da: int) -> list[str]:
     return dong
 
 
+_PHONG = {}
+
+
+def _do_rong(chu: str, fs: float) -> float:
+    """Chieu rong (px) cua chuoi o co chu fs, do bang phong Arial Bold that (uoc luong neu khong co)."""
+    if "f" not in _PHONG:
+        _PHONG["f"] = None
+        try:
+            from PIL import ImageFont
+            for ten in ("arialbd.ttf", "Arial Bold.ttf", "DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf"):
+                try:
+                    _PHONG["f"] = ImageFont.truetype(ten, 100)
+                    break
+                except OSError:
+                    continue
+        except Exception:
+            pass
+    f = _PHONG["f"]
+    if f is None:
+        return len(chu) * fs * 0.56
+    return f.getlength(chu) * fs / 100
+
+
+def _chia_dong(chu: str, n: int) -> list[str]:
+    """Chia cau thanh n dong co chieu rong gan bang nhau (theo phong that)."""
+    tu = chu.split()
+    if n <= 1 or len(tu) < n:
+        return [chu]
+    tong = _do_rong(chu, 100)
+    dong, cur = [], []
+    for w in tu:
+        thu = " ".join(cur + [w])
+        con_lai = n - len(dong)
+        if cur and con_lai > 1 and _do_rong(thu, 100) > tong / n * 1.04:
+            dong.append(" ".join(cur))
+            cur = [w]
+        else:
+            cur.append(w)
+    dong.append(" ".join(cur))
+    return dong
+
+
 def ghi_ass_che(doan: list[dict], p: Path, vung: dict, do_dam: float = 1.0, co_chu: float = 1.0,
                 vien_mo: bool = False):
-    """Vietsub nam trong khung nen phu dung o chu goc cua TUNG cau. Toa do tinh bang diem anh that."""
+    """Khung nen nam DUNG o chu goc cua tung cau (khong tran ra hinh); chu Viet tu co cho vua khung."""
     W, H = vung["W"], vung["H"]
     cao_dong = vung.get("cao_dong") or vung["h"] / 1.6
     cau_goc = vung.get("cau") or []
-    fs0 = cao_dong * 0.82 * co_chu
-    fs0 = max(H * 0.022, min(fs0, H * (0.05 if H > W else 0.065)))  # gioi han hop ly theo khung hinh
-    rong_toi_da = W * 0.9
     alpha = f"{int(round(255 * (1 - do_dam))):02X}"
+    fs_min = H * 0.018
 
     def o_goc(bd, kt):
         tot, chong = None, 0.0
@@ -893,31 +933,38 @@ def ghi_ass_che(doan: list[dict], p: Path, vung: dict, do_dam: float = 1.0, co_c
         if not chu:
             continue
         gx0, gy0, gx1, gy1 = o_goc(d["bd"], d["kt"])
-        fs = fs0
-        for _ in range(10):
-            moi_dong = max(8, int(rong_toi_da / (fs * 0.56)))
-            dong = _boc_dong(chu, moi_dong)
-            if len(dong) <= 2:
-                break
-            fs *= 0.9
-        if len(dong) >= 2:
-            dong = _boc_dong(chu, max(8, (len(chu) + 1) // 2 + 3))[:3]
-        rong_chu = max(len(l) for l in dong) * fs * 0.56
-        dem = fs * 0.35
-        kh_w = min(W - 8, max(gx1 - gx0 + dem * 2, rong_chu + dem * 2.4))
-        kh_h = max(gy1 - gy0 + dem * 1.6, len(dong) * fs * 1.2 + dem * 1.2)
-        cx = (gx0 + gx1) / 2
-        kx = int(min(max(4, cx - kh_w / 2), W - 4 - kh_w))
-        ky = int(min(max(4, gy1 + dem * 0.8 - kh_h), H - 4 - kh_h))  # day khung trung day chu goc
-        r = int(min(kh_h, kh_w) * 0.2)
-        kw_, kh_ = int(kh_w), int(kh_h)
+        dem = cao_dong * 0.22
+        kx0, ky0 = max(0, gx0 - dem), max(0, gy0 - dem * 0.7)
+        kx1, ky1 = min(W, gx1 + dem), min(H, gy1 + dem * 0.7)
+        bw, bh = kx1 - kx0, ky1 - ky0
+        trong_w, trong_h = bw - dem * 1.2, bh - dem * 0.5
+        fs_tran = cao_dong * 0.95 * co_chu  # khong to hon dong chu goc
+        tot = None
+        for so_dong in (1, 2, 3):
+            dong = _chia_dong(chu, so_dong)
+            if len(dong) < so_dong:
+                continue
+            fs_h = trong_h / (so_dong * 1.12)
+            rong100 = max(_do_rong(l, 100) for l in dong)
+            fs_w = trong_w * 100 / max(rong100, 1)
+            fs = min(fs_h, fs_w, fs_tran)
+            if tot is None or fs > tot[0] * 1.08:  # 2 dong chi khi chu to hon ro rang
+                tot = (fs, dong, rong100)
+        fs, dong, rong100 = tot
+        ep = 100
+        if fs < fs_min:  # qua dai: giu co chu toi thieu, ep chu hep lai cho vua khung
+            fs = min(fs_min, trong_h / (len(dong) * 1.12))
+            ep = max(60, int(trong_w * 100 / max(rong100 * fs / 100, 1)))
+            ep = min(ep, 100)
+        kw_, kh_ = int(bw), int(bh)
+        r = int(min(kh_, kw_) * 0.18)
         khung = (f"m {r} 0 l {kw_ - r} 0 b {kw_} 0 {kw_} 0 {kw_} {r} l {kw_} {kh_ - r} b {kw_} {kh_} {kw_} {kh_} "
                  f"{kw_ - r} {kh_} l {r} {kh_} b 0 {kh_} 0 {kh_} 0 {kh_ - r} l 0 {r} b 0 0 0 0 {r} 0")
         bd, kt = _ass_tg(d["bd"]), _ass_tg(d["kt"])
-        dong_ass.append(f"Dialogue: 0,{bd},{kt},Khung,,0,0,0,,{{\\an7\\pos({kx},{ky})\\p1\\1a&H{alpha}&}}{khung}{{\\p0}}")
+        dong_ass.append(f"Dialogue: 0,{bd},{kt},Khung,,0,0,0,,{{\\an7\\pos({int(kx0)},{int(ky0)})\\p1\\1a&H{alpha}&}}{khung}{{\\p0}}")
         noi = "\\N".join(dong)
-        dong_ass.append(f"Dialogue: 1,{bd},{kt},Chu,,0,0,0,,{{\\an5\\pos({int(kx + kw_ / 2)},{int(ky + kh_ / 2)})"
-                        f"\\fs{int(fs)}}}{noi}")
+        dong_ass.append(f"Dialogue: 1,{bd},{kt},Chu,,0,0,0,,{{\\an5\\pos({int(kx0 + bw / 2)},{int(ky0 + bh / 2)})"
+                        f"\\fs{max(1, int(fs))}\\fscx{ep}\\q2}}{noi}")
     noi_dung = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {W}
@@ -928,7 +975,7 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Khung,Arial,20,&H00141414,&H00141414,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
-Style: Chu,Arial,40,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,{2 if vien_mo else 1.2},0,5,0,0,0,1
+Style: Chu,Arial,40,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,{2 if vien_mo else 0.8},0,5,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
