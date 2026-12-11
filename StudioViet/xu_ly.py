@@ -911,6 +911,53 @@ def _chia_dong(chu: str, n: int) -> list[str]:
 MAU_KHUNG = {"trang": ("&H00F4F4F4", "&H00141414"), "den": ("&H00141414", "&H00FFFFFF")}  # (khung, chu) dang BGR
 
 
+_DAU_NGAT = (",", ".", ";", ":", "!", "?", "…", "—", "-")
+_TU_NOI = {"là", "của", "và", "với", "thì", "mà", "những", "các", "một", "cái", "cho", "để", "ở", "trong",
+           "đã", "đang", "sẽ", "không", "cũng", "rất", "người", "bị", "được", "nhưng", "hay", "hoặc", "nếu", "khi"}
+
+
+def ngat_dong_thong_minh(chu: str, fs: float, rong_toi_da: float, toi_da_dong: int = 3) -> list[str] | None:
+    """Ngat dong kieu phu de: 1 dong neu vua; nhieu dong thi uu tien sau dau cau, chia deu,
+    tranh 1 chu le loi o dong cuoi/dau. Tra None neu khong vua voi so dong cho phep."""
+    if _do_rong(chu, fs) <= rong_toi_da:
+        return [chu]
+    tu = chu.split()
+    n = len(tu)
+    rong = [_do_rong(" ".join(tu[i:j]), fs) for i in range(n + 1) for j in range(n + 1)]
+    R = lambda i, j: rong[i * (n + 1) + j]
+    tong = R(0, n)
+
+    def phat(k):  # chi phi khi ngat sau tu thu k-1
+        if tu[k - 1].endswith(_DAU_NGAT):
+            return 0.0
+        p = tong * 0.15
+        if tu[k - 1].lower() in _TU_NOI:  # khong de dong ket thuc bang tu noi
+            p += tong * 0.2
+        return p
+
+    tot, chi_phi_tot = None, None
+    for so in range(2, toi_da_dong + 1):
+        ung_vien = []
+        if so == 2:
+            ung_vien = [(k,) for k in range(1, n)]
+        else:
+            ung_vien = [(k, m) for k in range(1, n - 1) for m in range(k + 1, n)]
+        for cat in ung_vien:
+            moc = (0,) + cat + (n,)
+            dong = [(moc[i], moc[i + 1]) for i in range(len(moc) - 1)]
+            rr = [R(a, b) for a, b in dong]
+            if max(rr) > rong_toi_da:
+                continue
+            cp = max(rr) + (max(rr) - min(rr)) * 0.35 + sum(phat(k) for k in cat)
+            cp += sum(tong * 0.25 for a, b in dong if b - a == 1)  # tranh 1 chu le loi
+            cp += (so - 2) * tong * 0.15  # it dong hon thi tot hon
+            if chi_phi_tot is None or cp < chi_phi_tot:
+                tot, chi_phi_tot = [" ".join(tu[a:b]) for a, b in dong], cp
+        if tot:
+            return tot
+    return None
+
+
 def ghi_ass_che(doan: list[dict], p: Path, vung: dict, do_dam: float = 1.0, co_chu: float = 1.0,
                 vien_mo: bool = False, mau: str = "trang"):
     """Khung nen nam DUNG o chu goc cua tung cau (khong tran ra hinh); chu Viet tu co cho vua khung."""
@@ -948,37 +995,36 @@ def ghi_ass_che(doan: list[dict], p: Path, vung: dict, do_dam: float = 1.0, co_c
     lech = 1.0 / float(vung.get("fps") or 3)  # phu de hien giua 2 khung quet -> mo khung som 1 nhip
     for c in cau_goc:
         dong_ass.append(ve_khung(*khung_cua(c["x0"], c["y0"], c["x1"], c["y1"]), c["bd"] - lech, c["kt"] + lech * 0.5))
+    # co chu chung cho ca video (deu, thang hang); toi da 1 dong rong ~80% khung hinh
+    fs_chung = max(H * 0.022, min(cao_dong * 0.85 * co_chu, H * (0.05 if H > W else 0.065)))
+    rong_dong = W * (0.86 if H > W else 0.78)
     for d in doan:
-        chu = d["viet"].replace("\n", " ").strip()
+        chu = " ".join(d["viet"].replace("\n", " ").split())
         if not chu:
             continue
         gx0, gy0, gx1, gy1 = o_goc(d["bd"], d["kt"])
+        fs = fs_chung
+        dong = ngat_dong_thong_minh(chu, fs, rong_dong)
+        while dong is None and fs > H * 0.018:  # cau qua dai: nho chu dan
+            fs *= 0.92
+            dong = ngat_dong_thong_minh(chu, fs, rong_dong)
+        if dong is None:
+            dong = _chia_dong(chu, 3)
+        rong_chu = max(_do_rong(l, fs) for l in dong)
+        cao_chu = len(dong) * fs * 1.16
+        # khung: phu kin o chu goc + vua du cau Viet, can giua theo cau goc, day thang day chu goc
         kx0, ky0, kx1, ky1 = khung_cua(gx0, gy0, gx1, gy1)
-        bw, bh = kx1 - kx0, ky1 - ky0
-        trong_w, trong_h = bw - dem * 1.2, bh - dem * 0.5
-        fs_tran = cao_dong * 0.95 * co_chu  # khong to hon dong chu goc
-        tot = None
-        for so_dong in (1, 2, 3):
-            dong = _chia_dong(chu, so_dong)
-            if len(dong) < so_dong:
-                continue
-            fs_h = trong_h / (so_dong * 1.12)
-            rong100 = max(_do_rong(l, 100) for l in dong)
-            fs_w = trong_w * 100 / max(rong100, 1)
-            fs = min(fs_h, fs_w, fs_tran)
-            if tot is None or fs > tot[0] * 1.08:  # 2 dong chi khi chu to hon ro rang
-                tot = (fs, dong, rong100)
-        fs, dong, rong100 = tot
-        ep = 100
-        if fs < fs_min:  # qua dai: giu co chu toi thieu, ep chu hep lai cho vua khung
-            fs = min(fs_min, trong_h / (len(dong) * 1.12))
-            ep = max(60, int(trong_w * 100 / max(rong100 * fs / 100, 1)))
-            ep = min(ep, 100)
-        dong_ass.append(ve_khung(kx0, ky0, kx1, ky1, d["bd"], d["kt"]))
+        bw = min(W - 8, max(kx1 - kx0, rong_chu + fs * 1.1))
+        bh = max(ky1 - ky0, cao_chu + fs * 0.5)
+        cx = (gx0 + gx1) / 2
+        kx0 = min(max(4, cx - bw / 2), W - 4 - bw)
+        ky1 = min(H - 4, ky1)
+        ky0 = max(4, ky1 - bh)
+        dong_ass.append(ve_khung(kx0, ky0, kx0 + bw, ky1, d["bd"], d["kt"]))
         bd, kt = _ass_tg(d["bd"]), _ass_tg(d["kt"])
         noi = "\\N".join(dong)
-        dong_ass.append(f"Dialogue: 1,{bd},{kt},Chu,,0,0,0,,{{\\an5\\pos({int(kx0 + bw / 2)},{int(ky0 + bh / 2)})"
-                        f"\\fs{max(1, int(fs))}\\fscx{ep}\\q2}}{noi}")
+        dong_ass.append(f"Dialogue: 1,{bd},{kt},Chu,,0,0,0,,{{\\an5\\pos({int(kx0 + bw / 2)},{int((ky0 + ky1) / 2)})"
+                        f"\\fs{max(1, int(fs))}\\q2}}{noi}")
     noi_dung = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {W}
