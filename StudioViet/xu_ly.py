@@ -543,9 +543,17 @@ def _goi_claude_code(model: str, he_thong: str, noi_dung: str, nhiet=0.3) -> dic
     ten = model.split(":", 1)[1] if ":" in model else "sonnet"
     prompt = (he_thong + " Chỉ trả về đúng một đối tượng JSON, không thêm chữ nào khác, không dùng công cụ.\n\n"
               + noi_dung)
-    r = subprocess.run([exe, "-p", "--output-format", "json", "--model", ten, "--max-turns", "1"],
-                       input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                       timeout=900, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    import tempfile
+    tm_ai = Path(tempfile.gettempdir()) / "studioviet_ai"  # khong chay trong thu muc du an -> khong lam rac lich su
+    tm_ai.mkdir(exist_ok=True)
+    lenh = [exe, "-p", "--output-format", "json", "--model", ten, "--max-turns", "1"]
+    if TRANG_THAI.get("khong_luu_phien", True):
+        lenh.append("--no-session-persistence")  # khong luu phien -> khong hien thanh tac vu trong cac app khac
+    r = subprocess.run(lenh, input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       timeout=900, cwd=str(tm_ai), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if r.returncode != 0 and "no-session-persistence" in (r.stderr + r.stdout) and "unknown" in (r.stderr + r.stdout).lower():
+        TRANG_THAI["khong_luu_phien"] = False  # ban Claude Code cu chua co co nay
+        return _goi_claude_code(model, he_thong, noi_dung, nhiet)
     if r.returncode != 0 or '"is_error":true' in r.stdout.replace(" ", ""):
         thong_bao = (r.stderr or r.stdout)[-400:]
         if re.search(r"log ?in|auth|time limit|credential|expired|usage limit|rate limit", thong_bao, re.I):
@@ -659,7 +667,7 @@ def dich_ollama(doan: list[dict], model: str, phong_cach: str, cb=None) -> None:
                 n += 1
         return n
 
-    lo = 10
+    lo = 40 if model.startswith("claude") else 10  # Claude doc duoc nhieu -> it lan goi hon
     for a in range(0, len(doan), lo):
         ids = list(range(a, min(a + lo, len(doan))))
         try:
@@ -730,7 +738,7 @@ def bien_tap(doan: list[dict], model: str, cb=None) -> None:
                 "hoặc dài hơn 'toi_da'. Giữ nguyên câu đã tốt. "
                 'Trả về JSON {"ket_qua":[{"id":<số>,"viet":"<bản cuối>","sua":"<ngắn gọn đã sửa gì, rỗng nếu không sửa>",'
                 '"nghi_ngo":"<điều còn chưa chắc cần người duyệt xem, rỗng nếu không>"}]} cho MỌI id.')
-    lo = 8
+    lo = 40 if model.startswith("claude") else 8
     for a in range(0, len(doan), lo):
         ids = list(range(a, min(a + lo, len(doan))))
         vao = [{"id": i, "goc": doan[i]["goc"], "viet": doan[i]["viet"],
