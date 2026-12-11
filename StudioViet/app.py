@@ -176,7 +176,7 @@ def dich_lai(df, tm, model, phong_cach, tu_bt=True, may_ai="ollama"):
 
 
 def buoc2(df, tm, che_do, giong, tieng_goc, muc_nen, toc_max, gan_cung, song_ngu, che_goc=True,
-          kieu_che="khung", do_dam=90, co_chu=100):
+          kieu_che="khung", do_dam=100, co_chu=100):
     nk = Nhat()
     if df is None or not tm:
         yield None, None, "Làm Bước 1 trước."
@@ -327,9 +327,9 @@ with gr.Blocks(title="Studio Việt") as app:
             sn = gr.Checkbox(False, label="Phụ đề song ngữ (Việt + gốc)")
             che = gr.Checkbox(True, label="Che phụ đề gốc trên hình, đặt Vietsub vào đúng chỗ (khi đã dùng phụ đề cứng)")
         with gr.Row():
-            kieu_che = gr.Radio([("Khung nền + làm mờ (khuyên dùng)", "khung"), ("Chỉ làm mờ", "mo")],
+            kieu_che = gr.Radio([("Khung nền (khuyên dùng)", "khung"), ("Làm mờ + khung nhạt", "mo")],
                                 value="khung", label="Kiểu che phụ đề gốc")
-            do_dam = gr.Slider(50, 100, value=90, step=5, label="Độ đậm khung nền (%)")
+            do_dam = gr.Slider(50, 100, value=100, step=5, label="Độ đậm khung nền (%)")
             co_chu = gr.Slider(60, 140, value=100, step=5, label="Cỡ chữ Vietsub (%)")
         b2 = gr.Button("Bước 2 · Tạo video", variant="primary")
         with gr.Row():

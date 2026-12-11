@@ -350,10 +350,12 @@ def _hop_ngon_ngu(t: str, nn: str) -> bool:
 
 
 def doc_phu_de(video: Path, tm: Path, nn: str = "zh", tren: float = 0.62, duoi: float = 0.98,
-               fps: int = 4, cb=None) -> list[dict]:
-    """Doc phu de in san tren hinh: cat vung phu de, OCR tung khung, gop khung giong nhau thanh cau."""
+               fps: int = 3, cb=None) -> list[dict]:
+    """Doc phu de in san tren hinh. Moi cau giu o chu rieng (de che dung cho), loai chu la ngoai vi tri phu de."""
     from collections import Counter
     from difflib import SequenceMatcher
+    import cv2
+    import time as _t
     info = thong_tin_video(video)
     W, H = info["w"], info["h"]
     y0 = int(H * tren) // 2 * 2
@@ -370,67 +372,100 @@ def doc_phu_de(video: Path, tm: Path, nn: str = "zh", tren: float = 0.62, duoi: 
     ds = sorted(tm_k.glob("*.jpg"))
     log(cb, f"Đọc chữ {len(ds)} khung hình (RapidOCR)...")
     doc = _ocr_engine(cb)
-    import cv2
-    import time as _t
-    khung = []  # (thoi gian, chu, hop chua chu theo toa do goc)
-    truoc_img, truoc_kq, bo_qua, t_bd = None, None, 0, _t.time()
+
+    # 1) OCR: moi khung -> danh sach dong chu (x0, y0, x1, y1 theo toa do video goc, chu)
+    tho = []
+    truoc_img, truoc, bo_qua, t_bd = None, [], 0, _t.time()
     for i, p in enumerate(ds):
         nho = cv2.resize(cv2.imread(str(p), cv2.IMREAD_GRAYSCALE), (160, 40))
         if truoc_img is not None and float(np.mean(cv2.absdiff(nho, truoc_img))) < 3.0:
-            khung.append((i / fps, truoc_kq[0], truoc_kq[1]))  # khung gan nhu y het -> dung lai ket qua
+            tho.append(truoc)
             bo_qua += 1
             continue
         truoc_img = nho
-        muc = [(b, t.strip(), sc) for b, t, sc in doc(p) if sc >= 0.6 and t.strip() and _hop_ngon_ngu(t, nn)]
-        muc.sort(key=lambda m: (round(min(pt[1] for pt in m[0]) / 20), min(pt[0] for pt in m[0])))
-        noi = "" if nn in ("zh", "ja") else " "
-        chu = noi.join(m[1] for m in muc)
-        hop = None
-        if muc:
-            xs = [pt[0] for m in muc for pt in m[0]]
-            ys = [pt[1] for m in muc for pt in m[0]]
-            hop = (min(xs) / he_so, y0 + min(ys) / he_so, max(xs) / he_so, y0 + max(ys) / he_so)
-        khung.append((i / fps, chu, hop))
-        truoc_kq = (chu, hop)
+        dong = []
+        for bx, t, sc in doc(p):
+            t = t.strip()
+            if sc < 0.6 or not t or not _hop_ngon_ngu(t, nn):
+                continue
+            xs = [pt[0] for pt in bx]
+            ys = [pt[1] for pt in bx]
+            dong.append((min(xs) / he_so, y0 + min(ys) / he_so, max(xs) / he_so, y0 + max(ys) / he_so, t))
+        tho.append(dong)
+        truoc = dong
         if (i + 1) % 100 == 0:
             da = _t.time() - t_bd
             log(cb, f"  {i + 1}/{len(ds)} khung (bỏ qua {bo_qua} khung không đổi, còn ~{da / (i + 1) * (len(ds) - i - 1) / 60:.0f} phút)")
     shutil.rmtree(tm_k, ignore_errors=True)
 
-    # gop khung lien tiep co chu giong nhau
-    doan, cur = [], None
+    # 2) Loai chu dung yen (tieu de, logo, hinh mo): xuat hien qua lau thi khong phai phu de
+    nguong = max(0.4 * len(tho), 8 * fps)
+    dem = Counter(d[4] for f in tho for d in {x[4]: x for x in f}.values())
+    vi_tri = lambda d: (round(d[0] / 24), round(d[1] / 24), round(d[2] / 24), round(d[3] / 24))
+    dem_vt = Counter(k for f in tho for k in {vi_tri(x) for x in f})
+    tinh = {t for t, c in dem.items() if c >= nguong}
+    tinh_vt = {k for k, c in dem_vt.items() if c >= nguong}
+    if tinh or tinh_vt:
+        log(cb, f"  Bỏ qua {len(tinh_vt) or len(tinh)} dòng chữ đứng yên (tiêu đề/logo/hình mờ)")
+    tho = [[d for d in f if d[4] not in tinh and vi_tri(d) not in tinh_vt] for f in tho]
+    # Xac dinh dong phu de that: chieu cao dong (trung vi) + vi tri day hay gap nhat (uu tien chu can giua)
+    tat_ca = [d for f in tho for d in f]
+    if not tat_ca:
+        log(cb, "Không thấy chữ nào trong vùng phụ đề.")
+        return []
+    giua = [d for d in tat_ca if abs((d[0] + d[2]) / 2 - W / 2) < W * 0.18]
+    mau = giua if len(giua) >= 0.3 * len(tat_ca) else tat_ca
+    cao = float(np.median([d[3] - d[1] for d in mau]))
+    bin_ = max(4.0, cao / 2)
+    day_mode = Counter(round(d[3] / bin_) for d in mau).most_common(1)[0][0] * bin_
+    hop_le = lambda d: (d[3] - d[1]) < cao * 1.8 and day_mode - cao * 2.6 <= d[3] <= day_mode + cao * 0.9
+
+    khung = []  # (t, chu, hop)
+    for i, f in enumerate(tho):
+        dong = sorted([d for d in f if hop_le(d)], key=lambda d: (round(d[1] / max(cao, 1)), d[0]))
+        noi = "" if nn in ("zh", "ja") else " "
+        chu = noi.join(d[4] for d in dong)
+        hop = (min(d[0] for d in dong), min(d[1] for d in dong), max(d[2] for d in dong), max(d[3] for d in dong)) if dong else None
+        khung.append((i / fps, chu, hop))
+
+    # 3) Gop khung lien tiep giong nhau thanh cau, moi cau giu o chu (trung vi cac khung)
     giong = lambda a, b: SequenceMatcher(None, a, b).ratio() >= 0.7
-    for t, chu, _ in khung:
+    doan, cur = [], None
+    for t, chu, hop in khung:
         if chu and cur and giong(chu, cur["mau"]):
             cur["kt"] = t + 1 / fps
             cur["bien"][chu] += 1
+            cur["hop"].append(hop)
         else:
             if cur:
                 doan.append(cur)
-            cur = {"bd": t, "kt": t + 1 / fps, "mau": chu, "bien": Counter({chu: 1})} if chu else None
+            cur = {"bd": t, "kt": t + 1 / fps, "mau": chu, "bien": Counter({chu: 1}), "hop": [hop]} if chu else None
     if cur:
         doan.append(cur)
-    kq = []
+    kq, cau_hop = [], []
     for d in doan:
-        if d["kt"] - d["bd"] < 0.35:
+        if d["kt"] - d["bd"] < 0.3:
             continue
         chu = d["bien"].most_common(1)[0][0]
-        if kq and kq[-1]["goc"] == chu and d["bd"] - kq[-1]["kt"] < 0.5:  # chu chop/nhap nhay
+        hs = np.array([h for h in d["hop"] if h])
+        hop = [float(np.median(hs[:, k])) for k in range(4)]
+        if kq and kq[-1]["goc"] == chu and d["bd"] - kq[-1]["kt"] < 0.5:
             kq[-1]["kt"] = round(d["kt"], 2)
+            cau_hop[-1]["kt"] = kq[-1]["kt"]
             continue
         kq.append({"bd": round(d["bd"], 2), "kt": round(d["kt"], 2), "goc": chu, "viet": ""})
+        cau_hop.append({"bd": kq[-1]["bd"], "kt": kq[-1]["kt"], "x0": hop[0], "y0": hop[1], "x1": hop[2], "y1": hop[3]})
 
-    # vung chu goc (de che o buoc 2)
-    hops = [h for _, _, h in khung if h]
-    if hops:
-        x0 = max(0, min(h[0] for h in hops) - 16)
-        x1 = min(W, max(h[2] for h in hops) + 16)
-        yy0 = max(0, min(h[1] for h in hops) - 12)
-        yy1 = min(H, max(h[3] for h in hops) + 12)
-        vung = {"x": int(x0) // 2 * 2, "y": int(yy0) // 2 * 2,
-                "w": int(x1 - x0) // 2 * 2, "h": int(yy1 - yy0) // 2 * 2, "W": W, "H": H}
+    # 4) Luu vung: o chu tung cau + vung chung (vi tri hay gap) de du phong
+    if cau_hop:
+        med = lambda k: float(np.median([c[k] for c in cau_hop]))
+        vung = {"W": W, "H": H, "cao_dong": round(cao, 1), "cau": cau_hop}
+        x0, x1 = max(0, med("x0") - cao * 0.4), min(W, med("x1") + cao * 0.4)
+        yy1 = min(H, day_mode + cao * 0.3)
+        yy0 = max(0, yy1 - cao * 1.6)
+        vung.update({"x": int(x0) // 2 * 2, "y": int(yy0) // 2 * 2, "w": int(x1 - x0) // 2 * 2, "h": int(yy1 - yy0) // 2 * 2})
         (tm / "vung_sub.json").write_text(json.dumps(vung), encoding="utf-8")
-    log(cb, f"Đọc được {len(kq)} câu phụ đề ({bo_qua}/{len(ds)} khung không đổi được bỏ qua).")
+    log(cb, f"Đọc được {len(kq)} câu phụ đề (dòng chữ cao ~{cao:.0f}px; {bo_qua}/{len(ds)} khung không đổi được bỏ qua).")
     return kq
 
 
@@ -831,44 +866,57 @@ def _boc_dong(chu: str, toi_da: int) -> list[str]:
     return dong
 
 
-def ghi_ass_che(doan: list[dict], p: Path, vung: dict, do_dam: float = 0.9, co_chu: float = 1.0,
+def ghi_ass_che(doan: list[dict], p: Path, vung: dict, do_dam: float = 1.0, co_chu: float = 1.0,
                 vien_mo: bool = False):
-    """Phu de Viet nam trong khung nen phu dung vung phu de goc. Toa do tinh bang diem anh that."""
+    """Vietsub nam trong khung nen phu dung o chu goc cua TUNG cau. Toa do tinh bang diem anh that."""
     W, H = vung["W"], vung["H"]
-    x, y, w, h = vung["x"], vung["y"], vung["w"], vung["h"]
-    cx, day = x + w / 2, y + h  # tam ngang va day vung goc
-    rong_toi_da = W * 0.92
+    cao_dong = vung.get("cao_dong") or vung["h"] / 1.6
+    cau_goc = vung.get("cau") or []
+    fs0 = cao_dong * 0.82 * co_chu
+    fs0 = max(H * 0.022, min(fs0, H * (0.05 if H > W else 0.065)))  # gioi han hop ly theo khung hinh
+    rong_toi_da = W * 0.9
     alpha = f"{int(round(255 * (1 - do_dam))):02X}"
+
+    def o_goc(bd, kt):
+        tot, chong = None, 0.0
+        for c in cau_goc:
+            ov = min(kt, c["kt"]) - max(bd, c["bd"])
+            if ov > chong:
+                tot, chong = c, ov
+        if tot:
+            return tot["x0"], tot["y0"], tot["x1"], tot["y1"]
+        return vung["x"], vung["y"], vung["x"] + vung["w"], vung["y"] + vung["h"]
+
     dong_ass = []
     for d in doan:
         chu = d["viet"].replace("\n", " ").strip()
         if not chu:
             continue
-        # co chu: vua 1 dong trong vung goc; neu phai xuong dong thi nho lai de 2 dong van vua
-        fs = h * 0.56 * co_chu
-        for _ in range(12):
+        gx0, gy0, gx1, gy1 = o_goc(d["bd"], d["kt"])
+        fs = fs0
+        for _ in range(10):
             moi_dong = max(8, int(rong_toi_da / (fs * 0.56)))
             dong = _boc_dong(chu, moi_dong)
-            cao = len(dong) * fs * 1.18
-            if len(dong) <= 2 and cao <= max(h, fs * 1.18 * len(dong)) * 1.05:
+            if len(dong) <= 2:
                 break
             fs *= 0.9
-        if len(dong) >= 2:  # chia 2 dong dai gan bang nhau cho dep
+        if len(dong) >= 2:
             dong = _boc_dong(chu, max(8, (len(chu) + 1) // 2 + 3))[:3]
         rong_chu = max(len(l) for l in dong) * fs * 0.56
-        kh_w = min(W - 8, max(w, rong_chu + fs * 0.9))
-        kh_h = max(h, len(dong) * fs * 1.18 + fs * 0.45)
+        dem = fs * 0.35
+        kh_w = min(W - 8, max(gx1 - gx0 + dem * 2, rong_chu + dem * 2.4))
+        kh_h = max(gy1 - gy0 + dem * 1.6, len(dong) * fs * 1.2 + dem * 1.2)
+        cx = (gx0 + gx1) / 2
         kx = int(min(max(4, cx - kh_w / 2), W - 4 - kh_w))
-        ky = int(min(day - kh_h, H - 4 - kh_h)) if kh_h > h else y
-        r = int(min(kh_h, kh_w) * 0.18)
+        ky = int(min(max(4, gy1 + dem * 0.8 - kh_h), H - 4 - kh_h))  # day khung trung day chu goc
+        r = int(min(kh_h, kh_w) * 0.2)
         kw_, kh_ = int(kh_w), int(kh_h)
         khung = (f"m {r} 0 l {kw_ - r} 0 b {kw_} 0 {kw_} 0 {kw_} {r} l {kw_} {kh_ - r} b {kw_} {kh_} {kw_} {kh_} "
                  f"{kw_ - r} {kh_} l {r} {kh_} b 0 {kh_} 0 {kh_} 0 {kh_ - r} l 0 {r} b 0 0 0 0 {r} 0")
         bd, kt = _ass_tg(d["bd"]), _ass_tg(d["kt"])
         dong_ass.append(f"Dialogue: 0,{bd},{kt},Khung,,0,0,0,,{{\\an7\\pos({kx},{ky})\\p1\\1a&H{alpha}&}}{khung}{{\\p0}}")
-        tam_y = ky + kh_ / 2
         noi = "\\N".join(dong)
-        dong_ass.append(f"Dialogue: 1,{bd},{kt},Chu,,0,0,0,,{{\\an5\\pos({int(cx if kh_w <= w else kx + kh_w / 2)},{int(tam_y)})"
+        dong_ass.append(f"Dialogue: 1,{bd},{kt},Chu,,0,0,0,,{{\\an5\\pos({int(kx + kw_ / 2)},{int(ky + kh_ / 2)})"
                         f"\\fs{int(fs)}}}{noi}")
     noi_dung = f"""[Script Info]
 ScriptType: v4.00+
@@ -979,19 +1027,28 @@ def tron(giong: np.ndarray | None, nen: np.ndarray, muc_nen_db: float) -> np.nda
 
 
 def xuat_video(video: Path, am: Path, srt: Path | None, ra: Path, info: dict, cb=None, vung: dict | None = None,
-               doan: list | None = None, kieu_che: str = "khung", do_dam: float = 0.9, co_chu: float = 1.0):
+               doan: list | None = None, kieu_che: str = "khung", do_dam: float = 1.0, co_chu: float = 1.0):
     doc = info["h"] > info["w"]
     loc = []
     ass = None
     if vung:
         x, y, w, h = vung["x"], vung["y"], vung["w"], vung["h"]
-        # lam mo vung chu goc (duoi khung nen), chi trong cac doan dang co phu de goc
-        lr, cr = max(1, min(18, h // 2 - 1)), max(1, min(9, h // 4 - 1))
-        bat = ""
-        if doan:
-            moc = "+".join(f"between(t,{d['bd'] - 0.05:.2f},{d['kt'] + 0.05:.2f})" for d in doan)
-            bat = f":enable='{moc}'"
-        loc.append(f"[0:v]crop={w}:{h}:{x}:{y},boxblur=lr={lr}:lp=4:cr={cr}:cp=4[mo];[0:v][mo]overlay={x}:{y}{bat}")
+        if kieu_che == "mo" or srt is None:  # "Chi lam mo", hoac khong co Vietsub de dat khung
+            # lam mo vung chu goc (duoi khung nen), chi trong cac doan dang co phu de goc
+            lr, cr = max(1, min(18, h // 2 - 1)), max(1, min(9, h // 4 - 1))
+            cau = vung.get("cau") or []
+            if cau:  # lam mo dai phu de (rong toan cac vi tri) chi khi co chu goc
+                ymin = max(0, int(min(c["y0"] for c in cau) - 6) // 2 * 2)
+                ymax = min(info["h"], int(max(c["y1"] for c in cau) + 6) // 2 * 2)
+                xmin = max(0, int(min(c["x0"] for c in cau) - 10) // 2 * 2)
+                xmax = min(info["w"], int(max(c["x1"] for c in cau) + 10) // 2 * 2)
+                x, y, w, h = xmin, ymin, max(2, xmax - xmin), max(2, ymax - ymin)
+                lr, cr = max(1, min(18, h // 2 - 1)), max(1, min(9, h // 4 - 1))
+                moc = "+".join(f"between(t,{c['bd'] - 0.05:.2f},{c['kt'] + 0.05:.2f})" for c in cau)
+            else:
+                moc = "+".join(f"between(t,{d['bd'] - 0.05:.2f},{d['kt'] + 0.05:.2f})" for d in (doan or []))
+            bat = f":enable='{moc}'" if moc else ""
+            loc.append(f"[0:v]crop={w}:{h}:{x}:{y},boxblur=lr={lr}:lp=4:cr={cr}:cp=4[mo];[0:v][mo]overlay={x}:{y}{bat}")
         if srt is not None and doan:
             ass = ghi_ass_che(doan, srt.with_suffix(".ass"), vung,
                               do_dam=do_dam if kieu_che == "khung" else min(do_dam, 0.45), co_chu=co_chu)
