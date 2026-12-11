@@ -102,7 +102,7 @@ def luu_khoa(k):
 
 
 def buoc1(file, ngon_ngu, model, phong_cach, tu_bt=True, may_ai="ollama", phu=None,
-          co_sub=False, nn_sub="zh", tren=62, duoi=98):
+          co_sub=False, nn_sub="zh", tren=62, duoi=98, fps_sub=3):
     nk = Nhat()
     if not file:
         yield None, None, "Chọn file video trước."
@@ -121,7 +121,7 @@ def buoc1(file, ngon_ngu, model, phong_cach, tu_bt=True, may_ai="ollama", phu=No
                 t0 = time.time()
                 if co_sub:
                     nk("Đọc phụ đề có sẵn trên hình (không cần nghe giọng)...")
-                    d = X.doc_phu_de(video, tm, nn_sub, tren / 100, duoi / 100, cb=nk)
+                    d = X.doc_phu_de(video, tm, nn_sub, tren / 100, duoi / 100, fps=int(fps_sub), cb=nk)
                     if not d:
                         raise RuntimeError("Không đọc được phụ đề nào. Kiểm tra lại vùng phụ đề (thanh trượt) hoặc bỏ tích để nghe giọng.")
                 else:
@@ -175,7 +175,8 @@ def dich_lai(df, tm, model, phong_cach, tu_bt=True, may_ai="ollama"):
         yield gr.update(), str(nk)
 
 
-def buoc2(df, tm, che_do, giong, tieng_goc, muc_nen, toc_max, gan_cung, song_ngu, che_goc=True):
+def buoc2(df, tm, che_do, giong, tieng_goc, muc_nen, toc_max, gan_cung, song_ngu, che_goc=True,
+          kieu_che="khung", do_dam=90, co_chu=100):
     nk = Nhat()
     if df is None or not tm:
         yield None, None, "Làm Bước 1 trước."
@@ -240,7 +241,8 @@ def buoc2(df, tm, che_do, giong, tieng_goc, muc_nen, toc_max, gan_cung, song_ngu
         vung = None
         if che_goc and (tm / "vung_sub.json").exists():
             vung = json.loads((tm / "vung_sub.json").read_text(encoding="utf-8"))
-        X.xuat_video(video, tm / "am_cuoi.wav", srt if (co_sub and gan_cung) else None, ra, info, nk, vung=vung)
+        X.xuat_video(video, tm / "am_cuoi.wav", srt if (co_sub and gan_cung) else None, ra, info, nk, vung=vung,
+                     doan=doan, kieu_che=kieu_che, do_dam=do_dam / 100, co_chu=co_chu / 100)
         nk(f"XONG: {ra}")
         yield str(ra), str(srt), str(nk)
     except Exception as e:
@@ -292,6 +294,8 @@ with gr.Blocks(title="Studio Việt") as app:
                     with gr.Row():
                         tren = gr.Slider(30, 95, value=62, step=1, label="Vùng phụ đề: từ (% chiều cao, tính từ trên)")
                         duoi = gr.Slider(40, 100, value=98, step=1, label="đến (%)")
+                    fps_sub = gr.Slider(1, 5, value=3, step=1,
+                                        label="Số khung đọc mỗi giây (ít = nhanh hơn; 2–3 là đủ cho phụ đề Douyin)")
                 co_sub.change(lambda v: gr.update(visible=v), co_sub, nhom_sub)
                 mdl = gr.Textbox(CH.get("model_ollama", "qwen3:8b, qwen3:4b"), label="Model dịch (Ollama) — dùng model đầu tiên có sẵn")
                 with gr.Row():
@@ -322,6 +326,11 @@ with gr.Blocks(title="Studio Việt") as app:
             gc_ = gr.Checkbox(True, label="Gắn cứng phụ đề vào video")
             sn = gr.Checkbox(False, label="Phụ đề song ngữ (Việt + gốc)")
             che = gr.Checkbox(True, label="Che phụ đề gốc trên hình, đặt Vietsub vào đúng chỗ (khi đã dùng phụ đề cứng)")
+        with gr.Row():
+            kieu_che = gr.Radio([("Khung nền + làm mờ (khuyên dùng)", "khung"), ("Chỉ làm mờ", "mo")],
+                                value="khung", label="Kiểu che phụ đề gốc")
+            do_dam = gr.Slider(50, 100, value=90, step=5, label="Độ đậm khung nền (%)")
+            co_chu = gr.Slider(60, 140, value=100, step=5, label="Cỡ chữ Vietsub (%)")
         b2 = gr.Button("Bước 2 · Tạo video", variant="primary")
         with gr.Row():
             v_ra = gr.Video(label="Kết quả")
@@ -329,10 +338,10 @@ with gr.Blocks(title="Studio Việt") as app:
                 f_srt = gr.File(label="Phụ đề .srt")
                 log2 = gr.Textbox(label="Tiến trình", lines=10)
                 b_tm = gr.Button("Mở thư mục dự án")
-        b1.click(buoc1, [f_vid, nn, mdl, pc, tu_bt, ai, nn_phu, co_sub, nn_sub, tren, duoi], [bang_dich, tm_state, log1])
+        b1.click(buoc1, [f_vid, nn, mdl, pc, tu_bt, ai, nn_phu, co_sub, nn_sub, tren, duoi, fps_sub], [bang_dich, tm_state, log1])
         b_khoa.click(luu_khoa, khoa, tt_khoa)
         b_dl.click(dich_lai, [bang_dich, tm_state, mdl, pc, tu_bt, ai], [bang_dich, log1])
-        b2.click(buoc2, [bang_dich, tm_state, che_do, gi, tg, mn, tmx, gc_, sn, che], [v_ra, f_srt, log2])
+        b2.click(buoc2, [bang_dich, tm_state, che_do, gi, tg, mn, tmx, gc_, sn, che, kieu_che, do_dam, co_chu], [v_ra, f_srt, log2])
         b_lm.click(lambda: gr.update(choices=ds_giong()), None, gi)
         b_tm.click(mo_thu_muc, tm_state)
 

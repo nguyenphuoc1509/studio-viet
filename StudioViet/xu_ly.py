@@ -300,14 +300,31 @@ def gop_doan(doan: list[dict], toi_thieu=1.2, toi_da=8.0) -> list[dict]:
 
 # ------------------------------------------------------------------ 2b. doc phu de cung (OCR)
 
-def _ocr_engine():
+def _ocr_engine(cb=None):
+    """RapidOCR: khong phong to anh (mac dinh no phong canh ngan len 736px -> rat cham voi dai phu de),
+    chay bang card do hoa neu co onnxruntime-gpu."""
+    gpu = False
+    try:
+        import torch  # nap DLL CUDA/cuDNN cua torch de onnxruntime-gpu dung chung
+        import onnxruntime as ort
+        gpu = torch.cuda.is_available() and "CUDAExecutionProvider" in ort.get_available_providers()
+    except Exception:
+        pass
+    kw = dict(det_use_cuda=gpu, cls_use_cuda=gpu, rec_use_cuda=gpu,
+              det_limit_side_len=960, det_limit_type="max", use_angle_cls=False)
     try:
         from rapidocr_onnxruntime import RapidOCR
-        eng = RapidOCR()
+        try:
+            eng = RapidOCR(**kw)
+        except KeyError:  # ban cu doi them duong dan model
+            eng = RapidOCR(**kw, det_model_path="", cls_model_path="", rec_model_path="")
+        except TypeError:
+            eng = RapidOCR()
+        log(cb, f"  RapidOCR chạy bằng {'card đồ họa (CUDA)' if gpu else 'CPU'}")
 
         def doc(p):
             try:
-                kq, _ = eng(str(p), use_cls=False)  # phu de luon nam ngang -> bo buoc xoay chu cho nhanh
+                kq, _ = eng(str(p), use_cls=False)
             except TypeError:
                 kq, _ = eng(str(p))
             return [(b, t, float(sc)) for b, t, sc in (kq or [])]
@@ -352,7 +369,7 @@ def doc_phu_de(video: Path, tm: Path, nn: str = "zh", tren: float = 0.62, duoi: 
           "-q:v", "3", str(tm_k / "%06d.jpg")])
     ds = sorted(tm_k.glob("*.jpg"))
     log(cb, f"Đọc chữ {len(ds)} khung hình (RapidOCR)...")
-    doc = _ocr_engine()
+    doc = _ocr_engine(cb)
     import cv2
     import time as _t
     khung = []  # (thoi gian, chu, hop chua chu theo toa do goc)
@@ -794,6 +811,84 @@ def ghi_srt(doan, p: Path, cot: str, toi_da: int, song_ngu=False):
         out.append(f"{i}\n{gio_srt(d['bd'])} --> {gio_srt(d['kt'])}\n{t}\n")
     p.write_text("\n".join(out), encoding="utf-8")
 
+def _ass_tg(t: float) -> str:
+    t = max(t, 0)
+    h, r = divmod(t, 3600)
+    m, r = divmod(r, 60)
+    return f"{int(h)}:{int(m):02d}:{r:05.2f}"
+
+
+def _boc_dong(chu: str, toi_da: int) -> list[str]:
+    tu, dong, cur = chu.split(), [], ""
+    for w in tu:
+        if cur and len(cur) + 1 + len(w) > toi_da:
+            dong.append(cur)
+            cur = w
+        else:
+            cur = f"{cur} {w}".strip()
+    if cur:
+        dong.append(cur)
+    return dong
+
+
+def ghi_ass_che(doan: list[dict], p: Path, vung: dict, do_dam: float = 0.9, co_chu: float = 1.0,
+                vien_mo: bool = False):
+    """Phu de Viet nam trong khung nen phu dung vung phu de goc. Toa do tinh bang diem anh that."""
+    W, H = vung["W"], vung["H"]
+    x, y, w, h = vung["x"], vung["y"], vung["w"], vung["h"]
+    cx, day = x + w / 2, y + h  # tam ngang va day vung goc
+    rong_toi_da = W * 0.92
+    alpha = f"{int(round(255 * (1 - do_dam))):02X}"
+    dong_ass = []
+    for d in doan:
+        chu = d["viet"].replace("\n", " ").strip()
+        if not chu:
+            continue
+        # co chu: vua 1 dong trong vung goc; neu phai xuong dong thi nho lai de 2 dong van vua
+        fs = h * 0.56 * co_chu
+        for _ in range(12):
+            moi_dong = max(8, int(rong_toi_da / (fs * 0.56)))
+            dong = _boc_dong(chu, moi_dong)
+            cao = len(dong) * fs * 1.18
+            if len(dong) <= 2 and cao <= max(h, fs * 1.18 * len(dong)) * 1.05:
+                break
+            fs *= 0.9
+        if len(dong) >= 2:  # chia 2 dong dai gan bang nhau cho dep
+            dong = _boc_dong(chu, max(8, (len(chu) + 1) // 2 + 3))[:3]
+        rong_chu = max(len(l) for l in dong) * fs * 0.56
+        kh_w = min(W - 8, max(w, rong_chu + fs * 0.9))
+        kh_h = max(h, len(dong) * fs * 1.18 + fs * 0.45)
+        kx = int(min(max(4, cx - kh_w / 2), W - 4 - kh_w))
+        ky = int(min(day - kh_h, H - 4 - kh_h)) if kh_h > h else y
+        r = int(min(kh_h, kh_w) * 0.18)
+        kw_, kh_ = int(kh_w), int(kh_h)
+        khung = (f"m {r} 0 l {kw_ - r} 0 b {kw_} 0 {kw_} 0 {kw_} {r} l {kw_} {kh_ - r} b {kw_} {kh_} {kw_} {kh_} "
+                 f"{kw_ - r} {kh_} l {r} {kh_} b 0 {kh_} 0 {kh_} 0 {kh_ - r} l 0 {r} b 0 0 0 0 {r} 0")
+        bd, kt = _ass_tg(d["bd"]), _ass_tg(d["kt"])
+        dong_ass.append(f"Dialogue: 0,{bd},{kt},Khung,,0,0,0,,{{\\an7\\pos({kx},{ky})\\p1\\1a&H{alpha}&}}{khung}{{\\p0}}")
+        tam_y = ky + kh_ / 2
+        noi = "\\N".join(dong)
+        dong_ass.append(f"Dialogue: 1,{bd},{kt},Chu,,0,0,0,,{{\\an5\\pos({int(cx if kh_w <= w else kx + kh_w / 2)},{int(tam_y)})"
+                        f"\\fs{int(fs)}}}{noi}")
+    noi_dung = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {W}
+PlayResY: {H}
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Khung,Arial,20,&H00141414,&H00141414,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
+Style: Chu,Arial,40,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,{2 if vien_mo else 1.2},0,5,0,0,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+""" + "\n".join(dong_ass) + "\n"
+    p.write_text(noi_dung, encoding="utf-8")
+    return p
+
+
 # ------------------------------------------------------------------ 5. tach loi
 
 def tach_loi(wav: Path, tm: Path, cb=None) -> Path | None:
@@ -883,23 +978,32 @@ def tron(giong: np.ndarray | None, nen: np.ndarray, muc_nen_db: float) -> np.nda
     return out
 
 
-def xuat_video(video: Path, am: Path, srt: Path | None, ra: Path, info: dict, cb=None, vung: dict | None = None):
+def xuat_video(video: Path, am: Path, srt: Path | None, ra: Path, info: dict, cb=None, vung: dict | None = None,
+               doan: list | None = None, kieu_che: str = "khung", do_dam: float = 0.9, co_chu: float = 1.0):
     doc = info["h"] > info["w"]
     loc = []
+    ass = None
     if vung:
         x, y, w, h = vung["x"], vung["y"], vung["w"], vung["h"]
+        # lam mo vung chu goc (duoi khung nen), chi trong cac doan dang co phu de goc
         lr, cr = max(1, min(18, h // 2 - 1)), max(1, min(9, h // 4 - 1))
-        loc.append(f"[0:v]crop={w}:{h}:{x}:{y},boxblur=lr={lr}:lp=4:cr={cr}:cp=4[mo];[0:v][mo]overlay={x}:{y},"
-                   f"drawbox=x={x}:y={y}:w={w}:h={h}:color=black@0.35:t=fill")
-    if srt is not None:
-        co = 10 if doc else 17
+        bat = ""
+        if doan:
+            moc = "+".join(f"between(t,{d['bd'] - 0.05:.2f},{d['kt'] + 0.05:.2f})" for d in doan)
+            bat = f":enable='{moc}'"
+        loc.append(f"[0:v]crop={w}:{h}:{x}:{y},boxblur=lr={lr}:lp=4:cr={cr}:cp=4[mo];[0:v][mo]overlay={x}:{y}{bat}")
+        if srt is not None and doan:
+            ass = ghi_ass_che(doan, srt.with_suffix(".ass"), vung,
+                              do_dam=do_dam if kieu_che == "khung" else min(do_dam, 0.45), co_chu=co_chu)
+            loc.append(f"subtitles={ass.name}" if loc else f"[0:v]subtitles={ass.name}")
+            if len(loc) == 2:
+                loc = [loc[0] + "," + loc[1]]
+    elif srt is not None:
+        co = int((10 if doc else 17) * co_chu)
         le = 60 if doc else 25
-        if vung:  # dat phu de Viet vao giua vung chu goc
-            le = max(4, int((info["h"] - (vung["y"] + vung["h"])) * 288 / info["h"]) + 2)
         style = (f"FontName=Arial,FontSize={co},PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,"
                  f"BorderStyle=1,Outline=1.6,Shadow=0.6,Bold=1,MarginV={le}")
-        sub = f"subtitles={srt.name}:force_style='{style}'"
-        loc.append(sub if not loc else sub)
+        loc.append(f"subtitles={srt.name}:force_style='{style}'")
     co_so = [ffmpeg(), "-y", "-i", str(video), "-i", str(am)]
     duoi = ["-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(ra)]
     if not loc:
