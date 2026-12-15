@@ -102,7 +102,7 @@ def luu_khoa(k):
 
 
 def buoc1(file, ngon_ngu, model, phong_cach, tu_bt=True, may_ai="ollama", phu=None,
-          co_sub=False, nn_sub="zh", tren=62, duoi=98, fps_sub=3):
+          co_sub=False, nn_sub="zh", tren=62, duoi=98, fps_sub=3, nghe_them=True):
     nk = Nhat()
     if not file:
         yield None, None, "Chọn file video trước."
@@ -122,6 +122,11 @@ def buoc1(file, ngon_ngu, model, phong_cach, tu_bt=True, may_ai="ollama", phu=No
                 if co_sub:
                     nk("Đọc phụ đề có sẵn trên hình (không cần nghe giọng)...")
                     d = X.doc_phu_de(video, tm, nn_sub, tren / 100, duoi / 100, fps=int(fps_sub), cb=nk)
+                    if nghe_them:
+                        nk("Nghe giọng ở các đoạn không có phụ đề...")
+                        X.tach_am(video, tm / "am16k.wav", X.SR_ASR, 1)
+                        nghe = X.nhan_dang(tm / "am16k.wav", ngon_ngu, nk, phu=phu)
+                        d = X.ghep_ocr_va_nghe(d, nghe, nk)
                     if not d:
                         raise RuntimeError("Không đọc được phụ đề nào. Kiểm tra lại vùng phụ đề (thanh trượt) hoặc bỏ tích để nghe giọng.")
                 else:
@@ -310,6 +315,7 @@ with gr.Blocks(title="Studio Việt") as app:
                     with gr.Row():
                         tren = gr.Slider(30, 95, value=62, step=1, label="Vùng phụ đề: từ (% chiều cao, tính từ trên)")
                         duoi = gr.Slider(40, 100, value=98, step=1, label="đến (%)")
+                    nghe_them = gr.Checkbox(True, label="Nghe thêm giọng ở các đoạn KHÔNG có phụ đề (video có đoạn thiếu sub)")
                     fps_sub = gr.Slider(1, 5, value=3, step=1,
                                         label="Số khung đọc mỗi giây (ít = nhanh hơn; 2–3 là đủ cho phụ đề Douyin)")
                 co_sub.change(lambda v: gr.update(visible=v), co_sub, nhom_sub)
@@ -357,7 +363,7 @@ with gr.Blocks(title="Studio Việt") as app:
                 f_srt = gr.File(label="Phụ đề .srt")
                 log2 = gr.Textbox(label="Tiến trình", lines=10)
                 b_tm = gr.Button("Mở thư mục dự án")
-        b1.click(buoc1, [f_vid, nn, mdl, pc, tu_bt, ai, nn_phu, co_sub, nn_sub, tren, duoi, fps_sub], [bang_dich, tm_state, log1])
+        b1.click(buoc1, [f_vid, nn, mdl, pc, tu_bt, ai, nn_phu, co_sub, nn_sub, tren, duoi, fps_sub, nghe_them], [bang_dich, tm_state, log1])
         b_khoa.click(luu_khoa, khoa, tt_khoa)
         b_dl.click(dich_lai, [bang_dich, tm_state, mdl, pc, tu_bt, ai], [bang_dich, log1])
         b2.click(buoc2, [bang_dich, tm_state, che_do, gi, tg, mn, tmx, gc_, sn, che, kieu_che, do_dam, co_chu, mau_khung, tren, duoi, can_sub], [v_ra, f_srt, log2])

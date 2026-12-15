@@ -470,6 +470,23 @@ def doc_phu_de(video: Path, tm: Path, nn: str = "zh", tren: float = 0.62, duoi: 
     return kq
 
 
+def ghep_ocr_va_nghe(ocr: list[dict], nghe: list[dict], cb=None) -> list[dict]:
+    """Video co phu de cung o phan lon nhung vai doan khong co: giu cau doc tu phu de,
+    them cau nghe duoc nam trong khoang trong (trung phu de < 30% thoi luong cau)."""
+    them = []
+    for v in nghe:
+        dai = max(v["kt"] - v["bd"], 0.01)
+        trung = sum(max(0.0, min(v["kt"], c["kt"]) - max(v["bd"], c["bd"])) for c in ocr)
+        if trung / dai < 0.3:
+            them.append(dict(v, nguon="nghe"))
+    kq = sorted([dict(c, nguon="phu_de") for c in ocr] + them, key=lambda d: d["bd"])
+    for a, b in zip(kq, kq[1:]):  # khong chong nhau
+        if a["kt"] > b["bd"]:
+            a["kt"] = max(a["bd"] + 0.3, b["bd"])
+    log(cb, f"Kết hợp: {len(ocr)} câu từ phụ đề + {len(them)} câu nghe được ở đoạn không có phụ đề.")
+    return kq
+
+
 def can_theo_phu_de(doan: list[dict], cau: list[dict], cb=None) -> list[dict]:
     """Dua moc thoi gian cau Viet ve dung moc phu de Trung tren hinh: cau Viet doi khi phu de Trung doi.
     - Moi cau Viet gan vao cau Trung trung gio nhieu nhat (hoac gan nhat trong 0,5 giay).
@@ -497,7 +514,7 @@ def can_theo_phu_de(doan: list[dict], cau: list[dict], cb=None) -> list[dict]:
         if ov[tot] <= 0:
             kc = [min(abs(v["bd"] - c["kt"]), abs(c["bd"] - v["kt"])) for c in cau]
             tot = min(range(n), key=lambda i: kc[i])
-            if kc[tot] > 0.5:
+            if kc[tot] > 0.25:
                 le.append(dict(v))
                 continue
         gan.setdefault(tot, []).append(v)
