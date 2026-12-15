@@ -998,18 +998,28 @@ def ghi_ass_che(doan: list[dict], p: Path, vung: dict, do_dam: float = 1.0, co_c
         return (f"Dialogue: 0,{_ass_tg(bd_s)},{_ass_tg(kt_s)},Khung,,0,0,0,,"
                 f"{{\\an7\\pos({int(kx0)},{int(ky0)})\\p1\\1a&H{alpha}&}}{hinh}{{\\p0}}")
 
-    dong_ass = []
-    # khung theo thoi gian cua chinh phu de goc (che du khi cau Viet lech gio)
     lech = 1.0 / float(vung.get("fps") or 3)  # phu de hien giua 2 khung quet -> mo khung som 1 nhip
-    for c in cau_goc:
-        dong_ass.append(ve_khung(*khung_cua(c["x0"], c["y0"], c["x1"], c["y1"]), c["bd"] - lech, c["kt"] + lech * 0.5))
-    # co chu chung cho ca video (deu, thang hang); toi da 1 dong rong ~80% khung hinh
     fs_chung = max(H * 0.022, min(cao_dong * 0.85 * co_chu, H * (0.05 if H > W else 0.065)))
     rong_dong = W * (0.86 if H > W else 0.78)
+
+    def cau_chong(bd, kt):
+        tot, chong = None, 0.0
+        for c in cau_goc:
+            ov = min(kt, c["kt"]) - max(bd, c["bd"])
+            if ov > chong:
+                tot, chong = c, ov
+        return tot
+
+    # 1) Tinh khung + chu cho tung cau Viet; cau goc khong co cau Viet nao trung -> khung che rong
+    muc, da_dung = [], set()
     for d in doan:
         chu = " ".join(d["viet"].replace("\n", " ").split())
         if not chu:
             continue
+        c = cau_chong(d["bd"], d["kt"])
+        mo_som = bool(c) and id(c) not in da_dung  # chi cau Viet dau tien cua 1 cau goc moi mo khung som
+        if c:
+            da_dung.add(id(c))
         gx0, gy0, gx1, gy1 = o_goc(d["bd"], d["kt"])
         fs = fs_chung
         dong = ngat_dong_thong_minh(chu, fs, rong_dong)
@@ -1020,19 +1030,56 @@ def ghi_ass_che(doan: list[dict], p: Path, vung: dict, do_dam: float = 1.0, co_c
             dong = _chia_dong(chu, 3)
         rong_chu = max(_do_rong(l, fs) for l in dong)
         cao_chu = len(dong) * fs * 1.16
-        # khung: phu kin o chu goc + vua du cau Viet, can giua theo cau goc, day thang day chu goc
         kx0, ky0, kx1, ky1 = khung_cua(gx0, gy0, gx1, gy1)
         bw = min(W - 8, max(kx1 - kx0, rong_chu + fs * 1.1))
         bh = max(ky1 - ky0, cao_chu + fs * 0.5)
-        cx = (gx0 + gx1) / 2
-        kx0 = min(max(4, cx - bw / 2), W - 4 - bw)
-        ky1 = min(H - 4, ky1)
-        ky0 = max(4, ky1 - bh)
-        dong_ass.append(ve_khung(kx0, ky0, kx0 + bw, ky1, d["bd"], d["kt"]))
-        bd, kt = _ass_tg(d["bd"]), _ass_tg(d["kt"])
-        noi = "\\N".join(dong)
-        dong_ass.append(f"Dialogue: 1,{bd},{kt},Chu,,0,0,0,,{{\\an5\\pos({int(kx0 + bw / 2)},{int((ky0 + ky1) / 2)})"
-                        f"\\fs{max(1, int(fs))}\\q2}}{noi}")
+        cx = min(max(4 + bw / 2, (gx0 + gx1) / 2), W - 4 - bw / 2)
+        day = min(H - 4, ky1)
+        k_bd = min(d["bd"], c["bd"] - lech) if mo_som else d["bd"]
+        k_kt = max(d["kt"], c["kt"] + lech * 0.5) if c else d["kt"]
+        muc.append({"bd": max(0, k_bd), "kt": k_kt, "cx": cx, "cy": day - bh / 2, "bw": bw, "bh": bh,
+                    "chu": dong, "fs": fs, "c_bd": d["bd"], "c_kt": d["kt"]})
+    for c in cau_goc:
+        if id(c) in da_dung:
+            continue
+        kx0, ky0, kx1, ky1 = khung_cua(c["x0"], c["y0"], c["x1"], c["y1"])
+        muc.append({"bd": max(0, c["bd"] - lech), "kt": c["kt"] + lech * 0.5, "cx": (kx0 + kx1) / 2,
+                    "cy": (ky0 + ky1) / 2, "bw": kx1 - kx0, "bh": ky1 - ky0, "chu": None})
+    muc.sort(key=lambda m: m["bd"])
+
+    # 2) Noi cac khung sat nhau thanh mot mach: khong tat-bat lai giua 2 cau (het khung "khung khung")
+    NOI = 0.6
+    for i in range(len(muc) - 1):
+        a_, b_ = muc[i], muc[i + 1]
+        if b_["bd"] - a_["kt"] < NOI:
+            a_["kt"] = b_["bd"]
+            a_["noi_sau"] = b_["noi_truoc"] = True
+
+    # 3) Ve: khung co chuyen kich thuoc/vi tri muot tu cau truoc, mo dan o dau/cuoi mach; chu hien dan
+    dong_ass, CHUYEN = [], 120
+    truoc = None
+    for m in muc:
+        bw, bh = int(m["bw"]), int(m["bh"])
+        r = int(min(bw, bh) * 0.18)
+        hinh = (f"m {r} 0 l {bw - r} 0 b {bw} 0 {bw} 0 {bw} {r} l {bw} {bh - r} b {bw} {bh} {bw} {bh} "
+                f"{bw - r} {bh} l {r} {bh} b 0 {bh} 0 {bh} 0 {bh - r} l 0 {r} b 0 0 0 0 {r} 0")
+        vao = 0 if m.get("noi_truoc") else 120
+        ra = 0 if m.get("noi_sau") else 140
+        if m.get("noi_truoc") and truoc:
+            sx, sy = truoc["bw"] / max(m["bw"], 1) * 100, truoc["bh"] / max(m["bh"], 1) * 100
+            vi_tri = (f"\\move({int(truoc['cx'])},{int(truoc['cy'])},{int(m['cx'])},{int(m['cy'])},0,{CHUYEN})"
+                      f"\\fscx{sx:.0f}\\fscy{sy:.0f}\\t(0,{CHUYEN},\\fscx100\\fscy100)")
+        else:
+            vi_tri = f"\\pos({int(m['cx'])},{int(m['cy'])})"
+        dong_ass.append(f"Dialogue: 0,{_ass_tg(m['bd'])},{_ass_tg(m['kt'])},Khung,,0,0,0,,"
+                        f"{{\\an5{vi_tri}\\fad({vao},{ra})\\p1\\1a&H{alpha}&}}{hinh}{{\\p0}}")
+        if m["chu"]:
+            noi = "\\N".join(m["chu"])
+            t_chu = m["c_bd"] + (CHUYEN * 0.8 / 1000 if m.get("noi_truoc") else 0)  # chu hien khi khung da gan du co
+            t_het = min(m["c_kt"], m["kt"]) if m.get("noi_sau") else m["c_kt"]  # tat chu truoc khi khung doi co
+            dong_ass.append(f"Dialogue: 1,{_ass_tg(t_chu)},{_ass_tg(t_het)},Chu,,0,0,0,,"
+                            f"{{\\an5\\pos({int(m['cx'])},{int(m['cy'])})\\fad(90,70)\\fs{max(1, int(m['fs']))}\\q2}}{noi}")
+        truoc = m
     noi_dung = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {W}
