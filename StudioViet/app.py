@@ -176,7 +176,7 @@ def dich_lai(df, tm, model, phong_cach, tu_bt=True, may_ai="ollama"):
 
 
 def buoc2(df, tm, che_do, giong, tieng_goc, muc_nen, toc_max, gan_cung, song_ngu, che_goc=True,
-          kieu_che="khung", do_dam=100, co_chu=100, mau_khung="trang", tren=62, duoi=98):
+          kieu_che="khung", do_dam=100, co_chu=100, mau_khung="trang", tren=62, duoi=98, can_sub=True):
     nk = Nhat()
     if df is None or not tm:
         yield None, None, "Làm Bước 1 trước."
@@ -198,6 +198,25 @@ def buoc2(df, tm, che_do, giong, tieng_goc, muc_nen, toc_max, gan_cung, song_ngu
     try:
         info = X.thong_tin_video(video)
         doc = info["h"] > info["w"]
+        # Moc thoi gian: lay phu de Trung tren hinh lam chuan (quet truoc khi doc thuyet minh)
+        vung = None
+        if (che_goc or can_sub) and not (tm / "vung_sub.json").exists() and not (tm / "khong_co_sub").exists():
+            nk("Quét phụ đề Trung trên hình (vị trí + mốc thời gian)...")
+            yield None, None, str(nk)
+            try:
+                X.doc_phu_de(video, tm, "zh", tren / 100, duoi / 100, fps=3, cb=nk)
+            except Exception as e:
+                nk(f"  Không quét được phụ đề cứng: {e}")
+            if not (tm / "vung_sub.json").exists():
+                (tm / "khong_co_sub").write_text("", encoding="utf-8")  # lan sau khong quet lai
+                nk("  Video không có phụ đề cứng -> giữ mốc thời gian theo giọng nói.")
+        if (tm / "vung_sub.json").exists():
+            vung = json.loads((tm / "vung_sub.json").read_text(encoding="utf-8"))
+        if can_sub and vung and vung.get("cau"):
+            doan = X.can_theo_phu_de(doan, vung["cau"], nk)
+            (tm / "doan_can.json").write_text(json.dumps(doan, ensure_ascii=False, indent=1), encoding="utf-8")
+        if not che_goc:
+            vung = None
         srt = tm / "vietsub.srt"
         X.ghi_srt(doan, srt, "viet", 28 if doc else 42, song_ngu=song_ngu)
         nk(f"Đã xuất phụ đề {len(doan)} câu.")
@@ -238,16 +257,6 @@ def buoc2(df, tm, che_do, giong, tieng_goc, muc_nen, toc_max, gan_cung, song_ngu
         ra = tm / f"KET_QUA_{che_do.replace(' + ', '_').replace(' ', '_')}.mp4"
         nk("Xuất video...")
         yield None, str(srt), str(nk)
-        vung = None
-        if che_goc and not (tm / "vung_sub.json").exists():
-            nk("Quét vị trí phụ đề cứng để che (Bước 1 đã dùng nghe giọng)...")
-            yield None, str(srt), str(nk)
-            try:
-                X.doc_phu_de(video, tm, "zh", tren / 100, duoi / 100, fps=3, cb=nk)
-            except Exception as e:
-                nk(f"  Không quét được phụ đề cứng: {e}")
-        if che_goc and (tm / "vung_sub.json").exists():
-            vung = json.loads((tm / "vung_sub.json").read_text(encoding="utf-8"))
         X.xuat_video(video, tm / "am_cuoi.wav", srt if (co_sub and gan_cung) else None, ra, info, nk, vung=vung,
                      doan=doan, kieu_che=kieu_che, do_dam=do_dam / 100, co_chu=co_chu / 100, mau=mau_khung)
         nk(f"XONG: {ra}")
@@ -333,6 +342,7 @@ with gr.Blocks(title="Studio Việt") as app:
             gc_ = gr.Checkbox(True, label="Gắn cứng phụ đề vào video")
             sn = gr.Checkbox(False, label="Phụ đề song ngữ (Việt + gốc)")
             che = gr.Checkbox(True, label="Che phụ đề Trung trên hình, đặt Vietsub đè đúng chỗ (tự quét vị trí nếu Bước 1 dùng nghe giọng)")
+            can_sub = gr.Checkbox(True, label="Căn Vietsub và giọng đọc theo phụ đề Trung trên hình (đổi câu đúng lúc sub Trung đổi)")
         with gr.Row():
             kieu_che = gr.Radio([("Khung nền (khuyên dùng)", "khung"), ("Làm mờ + khung nhạt", "mo")],
                                 value="khung", label="Kiểu che phụ đề gốc")
@@ -350,7 +360,7 @@ with gr.Blocks(title="Studio Việt") as app:
         b1.click(buoc1, [f_vid, nn, mdl, pc, tu_bt, ai, nn_phu, co_sub, nn_sub, tren, duoi, fps_sub], [bang_dich, tm_state, log1])
         b_khoa.click(luu_khoa, khoa, tt_khoa)
         b_dl.click(dich_lai, [bang_dich, tm_state, mdl, pc, tu_bt, ai], [bang_dich, log1])
-        b2.click(buoc2, [bang_dich, tm_state, che_do, gi, tg, mn, tmx, gc_, sn, che, kieu_che, do_dam, co_chu, mau_khung, tren, duoi], [v_ra, f_srt, log2])
+        b2.click(buoc2, [bang_dich, tm_state, che_do, gi, tg, mn, tmx, gc_, sn, che, kieu_che, do_dam, co_chu, mau_khung, tren, duoi, can_sub], [v_ra, f_srt, log2])
         b_lm.click(lambda: gr.update(choices=ds_giong()), None, gi)
         b_tm.click(mo_thu_muc, tm_state)
 

@@ -454,7 +454,8 @@ def doc_phu_de(video: Path, tm: Path, nn: str = "zh", tren: float = 0.62, duoi: 
             cau_hop[-1]["kt"] = kq[-1]["kt"]
             continue
         kq.append({"bd": round(d["bd"], 2), "kt": round(d["kt"], 2), "goc": chu, "viet": ""})
-        cau_hop.append({"bd": kq[-1]["bd"], "kt": kq[-1]["kt"], "x0": hop[0], "y0": hop[1], "x1": hop[2], "y1": hop[3]})
+        cau_hop.append({"bd": kq[-1]["bd"], "kt": kq[-1]["kt"], "x0": hop[0], "y0": hop[1], "x1": hop[2], "y1": hop[3],
+                        "goc": chu})
 
     # 4) Luu vung: o chu tung cau + vung chung (vi tri hay gap) de du phong
     if cau_hop:
@@ -466,6 +467,69 @@ def doc_phu_de(video: Path, tm: Path, nn: str = "zh", tren: float = 0.62, duoi: 
         vung.update({"x": int(x0) // 2 * 2, "y": int(yy0) // 2 * 2, "w": int(x1 - x0) // 2 * 2, "h": int(yy1 - yy0) // 2 * 2})
         (tm / "vung_sub.json").write_text(json.dumps(vung), encoding="utf-8")
     log(cb, f"Đọc được {len(kq)} câu phụ đề (dòng chữ cao ~{cao:.0f}px; {bo_qua}/{len(ds)} khung không đổi được bỏ qua).")
+    return kq
+
+
+def can_theo_phu_de(doan: list[dict], cau: list[dict], cb=None) -> list[dict]:
+    """Dua moc thoi gian cau Viet ve dung moc phu de Trung tren hinh: cau Viet doi khi phu de Trung doi.
+    - Moi cau Viet gan vao cau Trung trung gio nhieu nhat (hoac gan nhat trong 0,5 giay).
+    - Cau Viet trai qua nhieu cau Trung -> gop cac cau Trung do thanh 1 khoang (khong de khung trong).
+    - Cau Viet khong co phu de Trung nao gan (loi noi khong co sub) -> giu nguyen gio."""
+    if not cau:
+        return doan
+    cau = sorted(cau, key=lambda c: c["bd"])
+    n = len(cau)
+    cha = list(range(n))
+
+    def goc_(i):
+        while cha[i] != i:
+            cha[i] = cha[cha[i]]
+            i = cha[i]
+        return i
+
+    def gop(i, j):
+        cha[goc_(i)] = goc_(j)
+
+    gan, le = {}, []
+    for v in doan:
+        ov = [max(0.0, min(v["kt"], c["kt"]) - max(v["bd"], c["bd"])) for c in cau]
+        tot = max(range(n), key=lambda i: ov[i])
+        if ov[tot] <= 0:
+            kc = [min(abs(v["bd"] - c["kt"]), abs(c["bd"] - v["kt"])) for c in cau]
+            tot = min(range(n), key=lambda i: kc[i])
+            if kc[tot] > 0.5:
+                le.append(dict(v))
+                continue
+        gan.setdefault(tot, []).append(v)
+        # cau Viet phu len cau Trung khac dang ke -> gop
+        for i, o in enumerate(ov):
+            if i != tot and o >= min(0.4, 0.3 * (cau[i]["kt"] - cau[i]["bd"])):
+                gop(i, tot)
+    nhom = {}
+    for i in range(n):
+        nhom.setdefault(goc_(i), []).append(i)
+    kq, trong = [], 0
+    for ids in nhom.values():
+        vs = []
+        for i in sorted(ids):
+            for v in gan.get(i, []):
+                if v not in vs:
+                    vs.append(v)
+        if not vs:
+            trong += len(ids)
+            continue
+        vs.sort(key=lambda v: v["bd"])
+        kq.append({"bd": min(cau[i]["bd"] for i in ids), "kt": max(cau[i]["kt"] for i in ids),
+                   "goc": " ".join(v.get("goc", "") for v in vs).strip(),
+                   "viet": " ".join(t if t.endswith(_DAU_NGAT) or k == len(vs) - 1 else t + ","
+                                    for k, t in enumerate(v["viet"].strip() for v in vs))})
+    kq += le
+    kq.sort(key=lambda d: d["bd"])
+    for a, b in zip(kq, kq[1:]):  # khong chong nhau
+        if a["kt"] > b["bd"]:
+            a["kt"] = b["bd"]
+    log(cb, f"Căn theo phụ đề Trung: {len(doan)} câu Việt -> {len(kq)} câu đúng mốc phụ đề"
+            + (f"; {trong} câu Trung chưa có bản dịch (nên dùng chế độ phụ đề cứng ở Bước 1)" if trong else ""))
     return kq
 
 
