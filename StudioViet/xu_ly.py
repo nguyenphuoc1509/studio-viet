@@ -1135,8 +1135,12 @@ def ghi_ass_che(doan: list[dict], p: Path, vung: dict, do_dam: float = 1.0, co_c
                       f"\\fscx{sx:.0f}\\fscy{sy:.0f}\\t(0,{CHUYEN},\\fscx100\\fscy100)")
         else:
             vi_tri = f"\\pos({int(m['cx'])},{int(m['cy'])})"
+        # mo dan bang \\t tren do trong suot (\\fad tren hinh ve bi loi o mot so ban libass tren Windows)
+        dai_ms = max(1, int((m["kt"] - m["bd"]) * 1000))
+        mo = f"\\1a&HFF&\\t(0,{vao},\\1a&H{alpha}&)" if vao else f"\\1a&H{alpha}&"
+        tat = f"\\t({max(0, dai_ms - ra)},{dai_ms},\\1a&HFF&)" if ra else ""
         dong_ass.append(f"Dialogue: 0,{_ass_tg(m['bd'])},{_ass_tg(m['kt'])},Khung,,0,0,0,,"
-                        f"{{\\an5{vi_tri}\\fad({vao},{ra})\\p1\\1a&H{alpha}&}}{hinh}{{\\p0}}")
+                        f"{{\\an5{vi_tri}{mo}{tat}\\p1}}{hinh}{{\\p0}}")
         if m["chu"]:
             noi = "\\N".join(m["chu"])
             t_chu = m["c_bd"] + (CHUYEN * 0.8 / 1000 if m.get("noi_truoc") else 0)  # chu hien khi khung da gan du co
