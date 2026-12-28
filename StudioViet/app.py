@@ -91,7 +91,10 @@ MAY_AI = [("Ollama trên máy (miễn phí, offline)", "ollama"),
           ("Claude Code · Sonnet (gói Pro, không cần khóa)", "claudecode:sonnet"),
           ("Claude Code · Opus (gói Pro, tốn hạn mức hơn)", "claudecode:opus"),
           ("Claude Sonnet 5.5 (API, nhanh, rẻ hơn)", "claude-sonnet-5-5"),
-          ("Claude Opus 5.5 (API, tốt nhất)", "claude-opus-5-5")]
+          ("Claude Opus 5.5 (API, tốt nhất)", "claude-opus-5-5"),
+          ("DeepL dịch + Claude Code Sonnet biên tập", "deepl+claudecode:sonnet"),
+          ("DeepL dịch + Ollama biên tập", "deepl+ollama"),
+          ("DeepL dịch + Claude Sonnet API biên tập", "deepl+claude-sonnet-5-5")]
 
 
 def luu_khoa(k):
@@ -100,6 +103,14 @@ def luu_khoa(k):
         return "Chưa nhập khóa."
     X.KHOA_CLAUDE.write_text(k, encoding="utf-8")
     return "Đã lưu khóa vào máy (khoa_claude.txt, không đưa lên GitHub)."
+
+
+def luu_khoa_deepl(k):
+    k = (k or "").strip()
+    if not k:
+        return "Chưa nhập khóa DeepL."
+    X.KHOA_DEEPL.write_text(k, encoding="utf-8")
+    return "Đã lưu khóa DeepL vào máy (khoa_deepl.txt, không đưa lên GitHub)."
 
 
 def buoc1(file, ngon_ngu, model, phong_cach, tu_bt=True, may_ai="ollama", phu=None,
@@ -385,6 +396,10 @@ with gr.Blocks(title="Studio Việt") as app:
                     khoa = gr.Textbox(type="password", label="Khóa API Claude (chỉ cần nếu chọn bản API)",
                                       placeholder="sk-ant-... (đã lưu)" if X.khoa_claude() else "sk-ant-...")
                     b_khoa = gr.Button("Lưu khóa", scale=0)
+                with gr.Row():
+                    khoa_dl = gr.Textbox(type="password", label="Khóa API DeepL (chỉ cần nếu chọn DeepL)",
+                                         placeholder="...:fx (đã lưu)" if X.khoa_deepl() else "khóa gói Free có đuôi :fx")
+                    b_khoa_dl = gr.Button("Lưu khóa DeepL", scale=0)
                 tt_khoa = gr.Markdown("")
                 tu_bt = gr.Checkbox(True, label="Biên tập tự động (AI soát và tự sửa từng câu, đánh dấu ⚠ câu cần bạn xem)")
                 b1 = gr.Button("Bước 1 · Nhận dạng, dịch & biên tập", variant="primary")
@@ -435,6 +450,7 @@ with gr.Blocks(title="Studio Việt") as app:
             log3 = gr.Textbox(label="Tiến trình Bước 3", lines=8)
         b1.click(buoc1, [f_vid, nn, mdl, pc, tu_bt, ai, nn_phu, co_sub, nn_sub, tren, duoi, fps_sub, nghe_them], [bang_dich, tm_state, log1])
         b_khoa.click(luu_khoa, khoa, tt_khoa)
+        b_khoa_dl.click(luu_khoa_deepl, khoa_dl, tt_khoa)
         b_dl.click(dich_lai, [bang_dich, tm_state, mdl, pc, tu_bt, ai], [bang_dich, log1])
         b2.click(buoc2, [bang_dich, tm_state, che_do, gi, tg, mn, tmx, gc_, sn, che, kieu_che, do_dam, co_chu, mau_khung, tren, duoi, can_sub, tao_rm], [v_ra, f_srt, log2])
         b_rm.click(mo_rm, tm_state, log3)

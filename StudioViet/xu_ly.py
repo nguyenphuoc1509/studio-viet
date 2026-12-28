@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -582,6 +583,72 @@ def _goi_ollama(model: str, he_thong: str, noi_dung: str, nhiet=0.3) -> dict:
 
 
 KHOA_CLAUDE = GOC / "khoa_claude.txt"
+KHOA_DEEPL = GOC / "khoa_deepl.txt"
+
+
+def khoa_deepl() -> str:
+    import os
+    k = os.environ.get("DEEPL_AUTH_KEY", "").strip()
+    if not k and KHOA_DEEPL.exists():
+        k = KHOA_DEEPL.read_text(encoding="utf-8").strip()
+    return k
+
+
+_NHAN_DEEPL = {"Nhật": "JA", "Hàn": "KO", "Anh": "EN", "Thái": "TH", "Quảng Đông": "ZH", "Trung": "ZH"}
+
+
+def dich_deepl(doan: list[dict], ngu_canh: dict, cb=None, lo: int = 25) -> int:
+    """Dich bang DeepL API (zh/ja/ko/en -> vi). ngu_canh (tom tat, nhan vat) gui qua tham so context:
+    giup DeepL hieu cau ngan, va khong bi tinh vao so ky tu."""
+    import requests
+    k = khoa_deepl()
+    if not k:
+        raise RuntimeError("Chưa có khóa DeepL")
+    url = ("https://api-free.deepl.com" if k.endswith(":fx") else "https://api.deepl.com") + "/v2/translate"
+    nen = []
+    if ngu_canh.get("tom_tat"):
+        nen.append("Tóm tắt: " + str(ngu_canh["tom_tat"]))
+    for nv in ngu_canh.get("nhan_vat") or []:
+        if isinstance(nv, dict):
+            nen.append(f"Nhân vật: {nv.get('ten', '')} - {nv.get('vai', '')}")
+    if ngu_canh.get("nguoi_ke"):
+        nen.append("Người kể: " + str(ngu_canh["nguoi_ke"]))
+    # tach nhan [Nhat]/[Han]... de bao DeepL dung ngon ngu nguon; cau khong nhan la tieng Trung
+    nhom: dict[str, list[tuple[int, str]]] = {}
+    for i, d in enumerate(doan):
+        if d.get("viet"):
+            continue
+        g = d["goc"].strip()
+        m = re.match(r"^\[([^\]]+)\]\s*(.*)$", g, re.S)
+        nn = _NHAN_DEEPL.get(m.group(1).strip(), "") if m else "ZH"
+        nhom.setdefault(nn, []).append((i, m.group(2) if m and nn else g))
+    xong = 0
+    for nn, ds in nhom.items():
+        for a in range(0, len(ds), lo):
+            phan = ds[a:a + lo]
+            lan_can = [doan[j]["goc"] for j in range(max(0, phan[0][0] - 3), min(len(doan), phan[-1][0] + 4))]
+            body = {"text": [t for _, t in phan], "target_lang": "VI",
+                    "context": "\n".join(nen + ["Lời thoại xung quanh:"] + lan_can)[:4000]}
+            if nn:
+                body["source_lang"] = nn
+            r = None
+            for _ in range(3):
+                r = requests.post(url, json=body, timeout=60, headers={"Authorization": f"DeepL-Auth-Key {k}"})
+                if r.status_code not in (429, 503):
+                    break
+                time.sleep(3)
+            if r.status_code in (401, 403):
+                raise RuntimeError("Khóa DeepL sai hoặc hết hạn (lỗi %d)" % r.status_code)
+            if r.status_code == 456:
+                raise RuntimeError("Đã dùng hết số ký tự DeepL của tháng")
+            r.raise_for_status()
+            for (i, _), t in zip(phan, r.json().get("translations", [])):
+                v = (t.get("text") or "").strip()
+                if v:
+                    doan[i]["viet"] = v
+                    xong += 1
+            log(cb, f"  DeepL đã dịch {xong} câu")
+    return xong
 
 
 def khoa_claude() -> str:
@@ -861,6 +928,12 @@ def bien_tap(doan: list[dict], model: str, cb=None) -> None:
 
 def dich(doan, model_ollama: str, phong_cach: str, cb=None, tu_bien_tap: bool = True, may_ai: str = "ollama"):
     model = None
+    dung_deepl = may_ai.startswith("deepl")
+    if dung_deepl:  # "deepl+<AI bien tap>": DeepL dich, AI lo boi canh + bien tap
+        may_ai = may_ai.split("+", 1)[1] if "+" in may_ai else "ollama"
+        if not khoa_deepl():
+            log(cb, "Chưa có khóa DeepL -> dịch bằng AI như thường.")
+            dung_deepl = False
     ung_vien = [m.strip() for m in model_ollama.split(",") if m.strip()] or ["qwen3:8b", "qwen3:4b"]
     TRANG_THAI.update(hong=None, cb=cb, du_phong=None)
     if may_ai.startswith("claude"):
@@ -881,7 +954,25 @@ def dich(doan, model_ollama: str, phong_cach: str, cb=None, tu_bien_tap: bool = 
         if not any(ollama_co(m) for m in ung_vien):
             bat_ollama()
         model = next((m for m in ung_vien if ollama_co(m)), None)
-    if model:
+    if dung_deepl:
+        log(cb, "Dịch bằng DeepL" + (f" (AI {model} đọc bối cảnh và biên tập)" if model else "") + "...")
+        bc = boi_canh(doan, model, cb) if model else {}
+        for x in bc.get("sua_loi", []) if isinstance(bc.get("sua_loi"), list) else []:
+            try:
+                k_, v_ = int(x["id"]), str(x["dung"]).strip()
+                if 0 <= k_ < len(doan) and v_:
+                    doan[k_]["goc"] = v_
+            except Exception:
+                pass
+        try:
+            dich_deepl(doan, {k: bc.get(k) for k in ("tom_tat", "nhan_vat", "nguoi_ke") if bc.get(k)}, cb)
+        except Exception as e:
+            log(cb, f"  DeepL lỗi: {str(e)[:160]} -> dịch phần còn lại bằng AI.")
+        if model and any(not d["viet"] for d in doan):
+            dich_ollama([d for d in doan if not d["viet"]], model, phong_cach, cb)
+        if model and not tu_bien_tap:
+            log(cb, "  Gợi ý: bật 'Biên tập tự động' để AI chỉnh xưng hô và độ dài câu sau DeepL.")
+    elif model:
         log(cb, f"Dịch bằng {'Claude' if model.startswith('claude') else 'Ollama'} ({model})...")
         if model.startswith("claudecode"):
             log(cb, "  (Claude Code tính vào hạn mức gói Pro; video dài có thể dùng nhiều lượt)")

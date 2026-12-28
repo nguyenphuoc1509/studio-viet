@@ -86,6 +86,17 @@ BIÊN TẬP TỰ ĐỘNG (Bước 1)
       riêng với gói Claude trên claude.ai). Dán khóa -> "Lưu khóa".
       Khóa lưu ở StudioViet\khoa_claude.txt, không đưa lên GitHub.
 
+DỊCH BẰNG DEEPL (tùy chọn)
+  Chọn "AI dịch & biên tập" = "DeepL dịch + ... biên tập":
+    - AI (Claude Code / Ollama / Claude API) đọc cả video trước: sửa chữ
+      Trung nghe nhầm, chốt nhân vật và xưng hô.
+    - DeepL dịch từng câu, có gửi kèm bối cảnh đó và các câu xung quanh.
+    - AI biên tập lại: xưng hô nhất quán, rút câu cho kịp thời lượng.
+  Khóa: tạo tài khoản DeepL API (gói Free có giới hạn ký tự miễn phí,
+  khóa có đuôi :fx) -> dán vào ô "Khóa API DeepL" -> "Lưu khóa DeepL".
+  Khóa lưu ở StudioViet\khoa_deepl.txt, không đưa lên GitHub.
+  Video 1 phút tiếng Trung chỉ khoảng 200-400 ký tự.
+
 THỜI GIAN THAM KHẢO (RTX 3070 Ti, video 1 phút — ước lượng, chưa đo)
   Nhận dạng ~10-20s · Dịch ~20-40s · Tách lời ~30-60s · Thuyết minh ~30-60s
 
