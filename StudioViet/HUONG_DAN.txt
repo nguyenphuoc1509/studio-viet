@@ -66,8 +66,14 @@ TAB 2 · THUYẾT MINH & VIETSUB (video bạn có quyền sử dụng)
       khung che, cỡ chữ, màu chữ, màu nền, bo góc, chữ hiện sau/tắt sớm.
       Kéo mép khối để đổi thời gian; kéo khối thuyết minh để dời câu đọc;
       chỉnh âm lượng Âm nền / từng câu. Mọi chỉnh sửa tự lưu.
-    - Xong: quay lại Studio Việt bấm "Xuất video từ bản đã chỉnh"
-      (hoặc nút Render trong Remotion Studio). Ra file KET_QUA_DA_CHINH_*.mp4.
+    - Xong: quay lại Studio Việt bấm "Xuất nhanh từ bản đã chỉnh": đọc mọi
+      chỉnh sửa rồi xuất bằng card đồ họa, nhanh như Bước 2. Ra file
+      KET_QUA_DA_CHINH_*.mp4.
+    - "Xuất bằng Remotion" dựng từng khung qua trình duyệt: giống hệt bản xem
+      nhưng chậm (video 7 phút có thể 15-30 phút). Chỉ dùng khi bạn thêm hiệu
+      ứng/keyframe trong Studio mà xuất nhanh báo ⚠ chưa hỗ trợ. Nếu bị đứng
+      yên 3 phút, phần mềm tự dừng và báo lỗi.
+    - Không sửa gì thì dùng luôn video của Bước 2, không cần xuất lại.
     - Chạy lại Bước 2 sẽ tạo bản dựng mới; bản đã chỉnh trước đó được cất
       ở remotion_edit\ban_cu\ phòng cần lấy lại.
     - Muốn sửa lời dịch hàng loạt thì sửa ở bảng Bước 1 rồi chạy lại Bước 2;

@@ -305,22 +305,30 @@ def mo_rm(tm):
         url = R.mo_studio(_ma_rm(tm), nk)
         nk(f"Đã mở trình chỉnh sửa: {url}")
         nk("Bấm vào từng câu trên dòng thời gian để sửa chữ, vị trí khung, cỡ chữ, màu, thời gian;"
-           " kéo/cắt từng câu thuyết minh. Sửa xong quay lại đây bấm 'Xuất video từ bản đã chỉnh'.")
+           " kéo/cắt từng câu thuyết minh. Sửa xong quay lại đây bấm 'Xuất nhanh từ bản đã chỉnh'.")
     except Exception as e:
         nk(f"LỖI: {e}")
     return str(nk)
 
 
-def xuat_rm(tm):
+def xuat_rm_nhanh(tm):
+    yield from xuat_rm(tm, nhanh=True)
+
+
+def xuat_rm(tm, nhanh=False):
     nk = Nhat()
     try:
         ma = _ma_rm(tm)
         ra = Path(tm) / f"KET_QUA_DA_CHINH_{datetime.now():%H%M%S}.mp4"
-        nk("Xuất video từ bản đã chỉnh (lần đầu tải trình duyệt dựng hình ~100MB)...")
+        if nhanh:
+            nk("Xuất nhanh từ bản đã chỉnh (đọc chỉnh sửa trong Remotion, xuất bằng card đồ họa)...")
+        else:
+            nk("Xuất bằng Remotion (chậm; lần đầu tải trình duyệt dựng hình ~100MB)...")
         yield None, str(nk)
         import threading
         loi = []
-        t = threading.Thread(target=lambda: _chay_bat_loi(lambda: R.xuat(ma, ra, nk), loi), daemon=True)
+        viec = (lambda: R.xuat_nhanh(ma, Path(tm), ra, nk)) if nhanh else (lambda: R.xuat(ma, ra, nk))
+        t = threading.Thread(target=lambda: _chay_bat_loi(viec, loi), daemon=True)
         t.start()
         while t.is_alive():
             time.sleep(1.5)
@@ -444,7 +452,8 @@ with gr.Blocks(title="Studio Việt") as app:
                     "lượng. Chỉnh sửa tự lưu. Xong thì bấm Xuất.")
         with gr.Row():
             b_rm = gr.Button("Mở trình chỉnh sửa Remotion")
-            b_rmx = gr.Button("Xuất video từ bản đã chỉnh", variant="primary")
+            b_rmn = gr.Button("Xuất nhanh từ bản đã chỉnh (card đồ họa)", variant="primary")
+            b_rmx = gr.Button("Xuất bằng Remotion (chậm, giống hệt bản xem)")
         with gr.Row():
             v_rm = gr.Video(label="Video đã chỉnh")
             log3 = gr.Textbox(label="Tiến trình Bước 3", lines=8)
@@ -454,6 +463,7 @@ with gr.Blocks(title="Studio Việt") as app:
         b_dl.click(dich_lai, [bang_dich, tm_state, mdl, pc, tu_bt, ai], [bang_dich, log1])
         b2.click(buoc2, [bang_dich, tm_state, che_do, gi, tg, mn, tmx, gc_, sn, che, kieu_che, do_dam, co_chu, mau_khung, tren, duoi, can_sub, tao_rm], [v_ra, f_srt, log2])
         b_rm.click(mo_rm, tm_state, log3)
+        b_rmn.click(xuat_rm_nhanh, tm_state, [v_rm, log3])
         b_rmx.click(xuat_rm, tm_state, [v_rm, log3])
         b_lm.click(lambda: gr.update(choices=ds_giong()), None, gi)
         b_tm.click(mo_thu_muc, tm_state)

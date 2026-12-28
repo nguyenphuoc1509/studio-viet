@@ -268,21 +268,267 @@ def mo_studio(ma: str, cb=None) -> str:
     return url
 
 
-def xuat(ma: str, ra: Path, cb=None):
-    """Xuat MP4 tu ban dung (da gom moi chinh sua trong Studio)."""
+def xuat(ma: str, ra: Path, cb=None, im_lang_toi_da: int = 180):
+    """Xuat MP4 bang chinh Remotion (dung y het ban xem trong Studio, nhung cham). Tu dung neu bi treo."""
+    import queue
+    import threading
     if not da_cai():
         raise RuntimeError("Chưa cài trình chỉnh sửa Remotion. Chạy 9_CaiRemotion.bat.")
     lenh = [_npx(), "remotion", "render", "src/index.ts", ma, str(ra), "--codec=h264", "--crf=19",
-            "--audio-codec=aac", "--log=info"]
+            "--audio-codec=aac", "--log=info", "--timeout=120000"]
     p = subprocess.Popen(lenh, cwd=str(RM), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                          text=True, encoding="utf-8", errors="replace")
-    cuoi = ""
-    for dong in p.stdout:
+    hang: "queue.Queue[str | None]" = queue.Queue()
+
+    def doc():
+        for d in p.stdout:
+            hang.put(d)
+        hang.put(None)
+    threading.Thread(target=doc, daemon=True).start()
+    cuoi, moc, cuoi_luc = "", -1, time.time()
+    while True:
+        try:
+            dong = hang.get(timeout=5)
+        except queue.Empty:
+            if time.time() - cuoi_luc > im_lang_toi_da:
+                p.kill()
+                raise RuntimeError(f"Remotion đứng yên {im_lang_toi_da} giây ({cuoi[:120]}) -> đã dừng. "
+                                   "Dùng 'Xuất nhanh (card đồ họa)' thay thế.")
+            continue
+        if dong is None:
+            break
         dong = dong.strip()
         if not dong:
             continue
-        cuoi = dong
-        if re.search(r"Rendered|Encoded|Bundl|Download|Error|error", dong):
+        cuoi, cuoi_luc = dong, time.time()
+        m = re.search(r"Rendered (\d+)/(\d+)", dong)
+        if m:  # chi ghi moi 5%
+            pt = int(m.group(1)) * 20 // max(1, int(m.group(2)))
+            if pt > moc:
+                moc = pt
+                X.log(cb, "  " + dong[:120])
+        elif re.search(r"Encoded|Bundl|Download|Error|error", dong):
             X.log(cb, "  " + dong[:160])
     if p.wait() != 0 or not ra.exists():
         raise RuntimeError(f"Xuất từ Remotion thất bại: {cuoi[:300]}")
+
+
+# ------------------------------------------------------------------ xuat nhanh (ffmpeg + NVENC) tu ban da chinh
+
+def doc_ban_dung(ma: str) -> dict:
+    node = shutil.which("node.exe" if sys.platform == "win32" else "node") or shutil.which("node")
+    if not node:
+        raise RuntimeError("Chưa có Node.js. Chạy 9_CaiRemotion.bat.")
+    r = subprocess.run([node, "doc_ban_dung.cjs", str(RM / "src" / "du_an" / f"{ma}.tsx")], cwd=str(RM),
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode != 0:
+        raise RuntimeError("Không đọc được bản đã chỉnh: " + (r.stderr or "")[-300:])
+    return json.loads(r.stdout)
+
+
+def _so(v, mac_dinh=0.0):
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return float(v)
+    if isinstance(v, str):
+        m = re.match(r"^\s*(-?[\d.]+)", v)
+        if m:
+            return float(m.group(1))
+    return mac_dinh
+
+
+def _mau_ass(css: str, mac_dinh=(255, 255, 255, 1.0)):
+    """'#RRGGBB' / 'rgba(r,g,b,a)' / 'white' -> (&HBBGGRR&, alpha 0..1)."""
+    ten = {"white": "#ffffff", "black": "#000000", "transparent": "rgba(0,0,0,0)"}
+    css = ten.get(str(css or "").strip().lower(), str(css or ""))
+    r, g, b, a = mac_dinh
+    m = re.match(r"#([0-9a-fA-F]{6})([0-9a-fA-F]{2})?$", css.strip())
+    if m:
+        r, g, b = (int(m.group(1)[i:i + 2], 16) for i in (0, 2, 4))
+        a = int(m.group(2), 16) / 255 if m.group(2) else 1.0
+    m = re.match(r"rgba?\(([^)]*)\)", css.replace(" ", ""))
+    if m:
+        ps = m.group(1).split(",")
+        r, g, b = (int(float(x)) for x in ps[:3])
+        a = float(ps[3]) if len(ps) > 3 else 1.0
+    return f"&H{b:02X}{g:02X}{r:02X}&", max(0.0, min(1.0, a))
+
+
+def _hinh_bo_goc(w: int, h: int, r: int) -> str:
+    r = max(0, min(r, w // 2, h // 2))
+    return (f"m {r} 0 l {w - r} 0 b {w} 0 {w} 0 {w} {r} l {w} {h - r} b {w} {h} {w} {h} "
+            f"{w - r} {h} l {r} {h} b 0 {h} 0 {h} 0 {h - r} l 0 {r} b 0 0 0 0 {r} 0")
+
+
+def _ghi_ass(khoi: list[dict], fps: float, W: int, H: int, p: Path) -> list[tuple]:
+    """Ve lai cac khoi KhungPhuDe thanh ASS (giong ban xem trong Studio). Tra ve vung can lam mo."""
+    a2 = lambda a: f"&H{int(round(255 * (1 - a))):02X}&"  # noqa: E731
+    dong, mo = [], []
+    for k in khoi:
+        if k.get("hidden") is True:
+            continue
+        st = k.get("style") if isinstance(k.get("style"), dict) else {}
+        bd = _so(k.get("from")) / fps
+        dai = _so(k.get("durationInFrames"), 1) / fps
+        kt = bd + dai
+        x, y = _so(st.get("left")), _so(st.get("top"))
+        w, h = max(2.0, _so(st.get("width"), 600)), max(2.0, _so(st.get("height"), 100))
+        tl = str(st.get("translate") or "").replace("px", "").split()
+        if len(tl) >= 2:
+            x, y = x + _so(tl[0]), y + _so(tl[1])
+        sc = str(st.get("scale") if st.get("scale") is not None else "1").split()
+        sx = _so(sc[0], 1.0)
+        sy = _so(sc[1], sx) if len(sc) > 1 else sx
+        cx, cy = x + w / 2, y + h / 2
+        w, h = w * sx, h * sy
+        do_mo = _so(st.get("opacity"), 1.0) if st.get("opacity") is not None else 1.0
+        fs = _so(st.get("fontSize"), 40) * sy
+        mau_nen, a_nen = _mau_ass(st.get("backgroundColor") or "transparent", (0, 0, 0, 0.0))
+        mau_chu, a_chu = _mau_ass(st.get("color") or "#ffffff")
+        bo = int(_so(st.get("borderRadius")) * min(sx, sy))
+        vao = 120 if k.get("moVao", True) is not False else 0
+        ra_ = 140 if k.get("moRa", True) is not False else 0
+        dai_ms = max(1, int(dai * 1000))
+        if k.get("lamMo") is True:
+            mo.append((x, y, w, h, bd, kt))
+        if a_nen * do_mo > 0.001:
+            an = a2(a_nen * do_mo)
+            vi_tri = f"\\pos({int(cx)},{int(cy)})"
+            tu = str(k.get("tuKhung") or "").split(",")
+            if not vao and len(tu) == 4:
+                try:
+                    tx, ty, tw, th = (float(v) for v in tu)
+                    vi_tri = (f"\\move({int(tx + tw / 2)},{int(ty + th / 2)},{int(cx)},{int(cy)},0,120)"
+                              f"\\fscx{tw / w * 100:.0f}\\fscy{th / h * 100:.0f}\\t(0,120,\\fscx100\\fscy100)")
+                except ValueError:
+                    pass
+            hien = f"\\1a&HFF&\\t(0,{vao},\\1a{an})" if vao else f"\\1a{an}"
+            tat = f"\\t({max(0, dai_ms - ra_)},{dai_ms},\\1a&HFF&)" if ra_ else ""
+            dong.append(f"Dialogue: 0,{X._ass_tg(bd)},{X._ass_tg(kt)},Khung,,0,0,0,,"
+                        f"{{\\an5{vi_tri}\\1c{mau_nen}{hien}{tat}\\p1}}{_hinh_bo_goc(int(w), int(h), bo)}{{\\p0}}")
+        chu = " ".join(str(k.get("chu") or "").split())
+        if chu and a_chu * do_mo > 0.001:
+            t0 = bd + _so(k.get("chuTu")) / fps
+            t1 = kt - _so(k.get("chuBot")) / fps
+            if t1 - t0 < 0.05:
+                continue
+            ds = X.ngat_dong_thong_minh(chu, fs, max(10.0, w - fs * 0.6)) or X._chia_dong(chu, 3)
+            vien = f"\\bord{max(1, fs * 0.08):.1f}\\3c&H000000&" if k.get("vienChu") is True else "\\bord0"
+            dam = "\\b1" if _so(st.get("fontWeight"), 700) >= 600 else "\\b0"
+            fn = str(st.get("fontFamily") or "Arial").split(",")[0].strip("'\" ")
+            dong.append(f"Dialogue: 1,{X._ass_tg(t0)},{X._ass_tg(t1)},Chu,,0,0,0,,"
+                        f"{{\\an5\\pos({int(cx)},{int(cy)})\\fad(90,70)\\fn{fn}{dam}\\fs{max(1, int(fs))}"
+                        f"\\1c{mau_chu}\\1a{a2(a_chu * do_mo)}{vien}\\q2}}" + "\\N".join(ds))
+    p.write_text(f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {W}
+PlayResY: {H}
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Khung,Arial,20,&H00FFFFFF,&H00000000,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
+Style: Chu,Arial,40,&H00FFFFFF,&H00000000,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+""" + "\n".join(dong) + "\n", encoding="utf-8")
+    return mo
+
+
+def _doc_am(f: Path, sr_ra: int):
+    import numpy as np
+    a, sr = X.doc_wav(f)
+    if a.ndim == 1:
+        a = a[:, None]
+    if a.shape[1] == 1:
+        a = np.repeat(a, 2, axis=1)
+    if sr != sr_ra:
+        try:
+            import torch
+            import torchaudio.functional as F
+            a = F.resample(torch.from_numpy(np.ascontiguousarray(a.T)), sr, sr_ra).numpy().T
+        except Exception:
+            n = int(len(a) * sr_ra / sr)
+            t = np.linspace(0, len(a) - 1, n)
+            a = np.stack([np.interp(t, np.arange(len(a)), a[:, c]) for c in range(2)], axis=1)
+    return a.astype(np.float32)
+
+
+def xuat_nhanh(ma: str, tm: Path, ra: Path, cb=None):
+    """Doc ban da chinh trong Remotion roi xuat bang ffmpeg + card do hoa (nhanh nhu Buoc 2)."""
+    import numpy as np
+    j = doc_ban_dung(ma)
+    fps = _so(j.get("fps"), 30)
+    W, H = int(_so(j.get("width"), 1920)), int(_so(j.get("height"), 1080))
+    tong = _so(j.get("durationInFrames"), 1) / fps
+    canh_bao = list(j.get("canhBao") or [])
+    for k in j["khoi"]:
+        for ten, v in k.items():
+            if isinstance(v, dict) and "bieuThuc" in v:
+                canh_bao.append(f"{k.get('name')}: '{ten}' có hiệu ứng/keyframe -> xuất nhanh dùng giá trị mặc định")
+        if k["loai"] != "KhungPhuDe" and _so(k.get("playbackRate"), 1) != 1:
+            canh_bao.append(f"{k.get('name')}: đổi tốc độ phát chưa hỗ trợ ở xuất nhanh")
+    for c in canh_bao[:8]:
+        X.log(cb, "  ⚠ " + c)
+    if canh_bao:
+        X.log(cb, "  (Muốn đúng 100% những chỗ trên: dùng 'Xuất bằng Remotion'.)")
+
+    # 1) am thanh: dat tung khoi Audio dung vi tri/doan cat/am luong nhu trong Studio
+    sr = X.SR_RA
+    tron = np.zeros((int((tong + 1) * sr), 2), dtype=np.float32)
+    so_am = 0
+    for k in j["khoi"]:
+        if k["loai"] != "Audio" or k.get("hidden") is True or not isinstance(k.get("src"), dict):
+            continue
+        f = RM / "public" / str(k["src"].get("file", ""))
+        if not f.exists():
+            X.log(cb, f"  ⚠ Thiếu file âm thanh {f.name}")
+            continue
+        a = _doc_am(f, sr)
+        dau = int(_so(k.get("trimBefore")) / fps * sr)
+        a = a[dau:]
+        if k.get("durationInFrames") is not None:
+            a = a[: int(_so(k.get("durationInFrames")) / fps * sr)]
+        vol = _so(k.get("volume"), 1.0) if not isinstance(k.get("volume"), dict) else 1.0
+        if k.get("muted") is True:
+            vol = 0.0
+        vt = int(_so(k.get("from")) / fps * sr)
+        n = max(0, min(len(a), len(tron) - vt))
+        tron[vt:vt + n] += a[:n] * vol
+        so_am += 1
+    dinh = float(np.max(np.abs(tron))) if len(tron) else 0.0
+    if dinh > 0.98:
+        tron = np.tanh(tron / 0.98) * 0.98
+    am = tm / "am_da_chinh.wav"
+    X.ghi_wav(am, tron[: int(tong * sr)], sr)
+
+    # 2) phu de + khung che
+    ass = tm / "da_chinh.ass"
+    khung = [k for k in j["khoi"] if k["loai"] == "KhungPhuDe"]
+    mo = _ghi_ass(khung, fps, W, H, ass)
+    X.log(cb, f"Đọc bản đã chỉnh: {len(khung)} khối Vietsub, {so_am} khối âm thanh.")
+
+    # 3) ghep bang ffmpeg (NVENC, khong duoc thi CPU)
+    video = RM / "public" / ma / "goc.mp4"
+    loc = "[0:v]"
+    if mo:  # lam mo dai phu de o cac doan co khoi "Lam mo"
+        x0 = max(0, int(min(m[0] for m in mo)) // 2 * 2)
+        y0 = max(0, int(min(m[1] for m in mo)) // 2 * 2)
+        x1 = min(W, int(max(m[0] + m[2] for m in mo)) // 2 * 2)
+        y1 = min(H, int(max(m[1] + m[3] for m in mo)) // 2 * 2)
+        w_, h_ = max(2, x1 - x0), max(2, y1 - y0)
+        lr = max(1, min(18, h_ // 2 - 1))
+        moc = "+".join(f"between(t,{m[4]:.2f},{m[5]:.2f})" for m in mo)
+        loc = (f"[0:v]crop={w_}:{h_}:{x0}:{y0},boxblur=lr={lr}:lp=4[mo];"
+               f"[0:v][mo]overlay={x0}:{y0}:enable='{moc}',")
+    do_thi = (loc if mo else "[0:v]") + f"subtitles={ass.name}[v]"
+    co_so = [X.ffmpeg(), "-y", "-i", str(video), "-i", str(am), "-filter_complex", do_thi,
+             "-map", "[v]", "-map", "1:a:0"]
+    duoi = ["-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(ra)]
+    X.log(cb, "Xuất video bằng card đồ họa (NVENC)...")
+    try:
+        X.chay(co_so + ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "21"] + duoi, cwd=tm)
+    except RuntimeError:
+        X.log(cb, "  NVENC không dùng được -> dùng CPU (chậm hơn)")
+        X.chay(co_so + ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"] + duoi, cwd=tm)
