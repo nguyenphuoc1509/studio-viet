@@ -55,6 +55,23 @@ TAB 2 · THUYẾT MINH & VIETSUB (video bạn có quyền sử dụng)
       tối đa theo thanh trượt (mặc định 1.3x).
     - Gắn cứng phụ đề: chữ trắng viền đen, tự chỉnh cỡ cho video dọc/ngang.
       Xuất bằng NVENC của RTX 3070 Ti (nhanh), không được thì dùng CPU.
+  Bước 3 · Xem lại & chỉnh sửa bằng Remotion (tùy chọn)
+    - Cài 1 lần: chạy 9_CaiRemotion.bat.
+    - Ở Bước 2 để tích "Tạo bản chỉnh sửa Remotion". Xong Bước 2, bấm
+      "Mở trình chỉnh sửa Remotion" -> trình duyệt mở Remotion Studio.
+    - Dòng thời gian có: Video gốc, Âm nền, Thuyết minh (mỗi câu 1 khối),
+      Vietsub (mỗi câu 1 khối "Câu N · ...", khối "Che chữ gốc" là khung
+      che chữ Trung không có câu Việt).
+    - Bấm 1 khối Vietsub -> bảng bên phải: sửa chữ, vị trí/kích thước
+      khung che, cỡ chữ, màu chữ, màu nền, bo góc, chữ hiện sau/tắt sớm.
+      Kéo mép khối để đổi thời gian; kéo khối thuyết minh để dời câu đọc;
+      chỉnh âm lượng Âm nền / từng câu. Mọi chỉnh sửa tự lưu.
+    - Xong: quay lại Studio Việt bấm "Xuất video từ bản đã chỉnh"
+      (hoặc nút Render trong Remotion Studio). Ra file KET_QUA_DA_CHINH_*.mp4.
+    - Chạy lại Bước 2 sẽ tạo bản dựng mới; bản đã chỉnh trước đó được cất
+      ở remotion_edit\ban_cu\ phòng cần lấy lại.
+    - Muốn sửa lời dịch hàng loạt thì sửa ở bảng Bước 1 rồi chạy lại Bước 2;
+      Remotion dùng để tinh chỉnh từng câu sau cùng.
   Kết quả: Documents\StudioViet\du_an\<tên>_<giờ>\
     KET_QUA_*.mp4, vietsub.srt, doan.json (bản dịch)
 
@@ -80,6 +97,10 @@ VRAM 8GB: mỗi bước nạp model xong sẽ giải phóng, không chạy chồ
 ĐỔI MODEL DỊCH
   cau_hinh.json -> "model_ollama". Ví dụ "qwen3:8b" dịch hay hơn nhưng
   cần ~6GB VRAM (tải: mở cmd, gõ  ollama pull qwen3:8b).
+
+REMOTION
+  Remotion miễn phí cho cá nhân và nhóm nhỏ; doanh nghiệp đông người hơn
+  cần mua giấy phép (xem remotion.dev/license).
 
 LƯU Ý BẢN QUYỀN
   Chỉ dùng cho video của bạn, video đã xin phép/mua bản quyền, hoặc có

@@ -26,3 +26,8 @@ StudioViet/desktop/loi.log
 StudioViet/khoa_claude.txt
 StudioViet/nhat_ky.log
 StudioViet/.funasr_ok
+StudioViet/remotion_edit/public/*
+!StudioViet/remotion_edit/public/.gitkeep
+StudioViet/remotion_edit/src/du_an/*
+!StudioViet/remotion_edit/src/du_an/.gitkeep
+StudioViet/remotion_edit/ban_cu/

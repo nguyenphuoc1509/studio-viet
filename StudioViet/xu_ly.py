@@ -86,10 +86,16 @@ def ghi_wav(p: Path, a: np.ndarray, sr: int):
 def thong_tin_video(video: Path) -> dict:
     ffprobe = shutil.which("ffprobe") or ffmpeg().replace("ffmpeg", "ffprobe")
     r = chay([ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
-              "stream=width,height:format=duration", "-of", "json", str(video)])
+              "stream=width,height,codec_name,r_frame_rate:format=duration", "-of", "json", str(video)])
     j = json.loads(r.stdout)
     st = (j.get("streams") or [{}])[0]
-    return {"w": st.get("width", 1920), "h": st.get("height", 1080),
+    try:
+        a, b = str(st.get("r_frame_rate", "30/1")).split("/")
+        fps = float(a) / float(b or 1)
+    except (ValueError, ZeroDivisionError):
+        fps = 30.0
+    return {"w": st.get("width", 1920), "h": st.get("height", 1080), "codec": st.get("codec_name", ""),
+            "fps": fps if 5 <= fps <= 120 else 30.0,
             "dai": float(j.get("format", {}).get("duration", 0) or 0)}
 
 # ------------------------------------------------------------------ 2. nhan dang
@@ -1047,14 +1053,12 @@ def ngat_dong_thong_minh(chu: str, fs: float, rong_toi_da: float, toi_da_dong: i
     return None
 
 
-def ghi_ass_che(doan: list[dict], p: Path, vung: dict, do_dam: float = 1.0, co_chu: float = 1.0,
-                vien_mo: bool = False, mau: str = "trang"):
-    """Khung nen nam DUNG o chu goc cua tung cau (khong tran ra hinh); chu Viet tu co cho vua khung."""
+def bo_cuc_che(doan: list[dict], vung: dict, co_chu: float = 1.0) -> list[dict]:
+    """Tinh khung nen (nam DUNG o chu goc cua tung cau) + chu Viet cho vua khung.
+    Tra ve danh sach muc {bd, kt, cx, cy, bw, bh, chu(list dong)|None, fs, c_bd, c_kt, noi_truoc, noi_sau}."""
     W, H = vung["W"], vung["H"]
     cao_dong = vung.get("cao_dong") or vung["h"] / 1.6
     cau_goc = vung.get("cau") or []
-    alpha = f"{int(round(255 * (1 - do_dam))):02X}"
-    fs_min = H * 0.018
 
     def o_goc(bd, kt):
         tot, chong = None, 0.0
@@ -1070,14 +1074,6 @@ def ghi_ass_che(doan: list[dict], p: Path, vung: dict, do_dam: float = 1.0, co_c
 
     def khung_cua(gx0, gy0, gx1, gy1):
         return max(0, gx0 - dem), max(0, gy0 - dem * 0.7), min(W, gx1 + dem), min(H, gy1 + dem * 0.7)
-
-    def ve_khung(kx0, ky0, kx1, ky1, bd_s, kt_s):
-        kw_, kh_ = int(kx1 - kx0), int(ky1 - ky0)
-        r = int(min(kh_, kw_) * 0.18)
-        hinh = (f"m {r} 0 l {kw_ - r} 0 b {kw_} 0 {kw_} 0 {kw_} {r} l {kw_} {kh_ - r} b {kw_} {kh_} {kw_} {kh_} "
-                f"{kw_ - r} {kh_} l {r} {kh_} b 0 {kh_} 0 {kh_} 0 {kh_ - r} l 0 {r} b 0 0 0 0 {r} 0")
-        return (f"Dialogue: 0,{_ass_tg(bd_s)},{_ass_tg(kt_s)},Khung,,0,0,0,,"
-                f"{{\\an7\\pos({int(kx0)},{int(ky0)})\\p1\\1a&H{alpha}&}}{hinh}{{\\p0}}")
 
     lech = 1.0 / float(vung.get("fps") or 3)  # phu de hien giua 2 khung quet -> mo khung som 1 nhip
     fs_chung = max(H * 0.022, min(cao_dong * 0.85 * co_chu, H * (0.05 if H > W else 0.065)))
@@ -1135,6 +1131,14 @@ def ghi_ass_che(doan: list[dict], p: Path, vung: dict, do_dam: float = 1.0, co_c
         if b_["bd"] - a_["kt"] < NOI:
             a_["kt"] = b_["bd"]
             a_["noi_sau"] = b_["noi_truoc"] = True
+    return muc
+
+
+def ghi_ass_che(doan: list[dict], p: Path, vung: dict, do_dam: float = 1.0, co_chu: float = 1.0,
+                vien_mo: bool = False, mau: str = "trang"):
+    W, H = vung["W"], vung["H"]
+    alpha = f"{int(round(255 * (1 - do_dam))):02X}"
+    muc = bo_cuc_che(doan, vung, co_chu)
 
     # 3) Ve: khung co chuyen kich thuoc/vi tri muot tu cau truoc, mo dan o dau/cuoi mach; chu hien dan
     dong_ass, CHUYEN = [], 120
@@ -1215,7 +1219,9 @@ def co_gian(a: np.ndarray, sr: int, he_so: float, tm: Path) -> np.ndarray:
     return b.mean(axis=1)
 
 
-def thuyet_minh(doan, giong: Path, tong_giay: float, toc_toi_da: float, tm: Path, cb=None) -> np.ndarray:
+def thuyet_minh(doan, giong: Path, tong_giay: float, toc_toi_da: float, tm: Path, cb=None,
+                luu_cau: Path | None = None) -> np.ndarray:
+    """luu_cau: neu co, luu tung cau doc thanh file rieng (de chinh tung cau trong Remotion)."""
     from chuan_hoa import chuan_hoa, nap_tu_dien
     from doc_dai import BoDoc
     tu_dien = nap_tu_dien(VOICE / "tu_dien.txt")
@@ -1227,6 +1233,7 @@ def thuyet_minh(doan, giong: Path, tong_giay: float, toc_toi_da: float, tm: Path
     am = bd.sinh_lo(van)
     rong = np.zeros(int((tong_giay + 30) * sr), dtype=np.float32)
     cuoi_truoc = 0.0
+    ds_cau = []
     for i, (d, a) in enumerate(zip(doan, am)):
         if a.size == 0:
             continue
@@ -1240,11 +1247,22 @@ def thuyet_minh(doan, giong: Path, tong_giay: float, toc_toi_da: float, tm: Path
         if vt + len(a) > len(rong):
             rong = np.concatenate([rong, np.zeros(vt + len(a) - len(rong), dtype=np.float32)])
         rong[vt:vt + len(a)] += a
+        if luu_cau is not None:
+            ds_cau.append({"i": i, "bd": bat_dau, "dai": len(a) / sr, "a": a})
         cuoi_truoc = bat_dau + len(a) / sr
         if (i + 1) % 10 == 0:
             log(cb, f"  {i + 1}/{len(doan)} cau")
     del bd
     don_vram()
+    if luu_cau is not None:  # cung muc chuan hoa nhu ban tron (dinh 0.85)
+        luu_cau.mkdir(parents=True, exist_ok=True)
+        for f in luu_cau.glob("tm_*.wav"):
+            f.unlink()
+        dinh = float(np.max(np.abs(rong))) + 1e-9
+        for c in ds_cau:
+            c["file"] = f"tm_{c['i'] + 1:03d}.wav"
+            ghi_wav(luu_cau / c["file"], c.pop("a") / dinh * 0.85, sr)
+        (luu_cau / "ds.json").write_text(json.dumps(ds_cau, ensure_ascii=False, indent=1), encoding="utf-8")
     if sr != SR_RA:
         import torch
         import torchaudio.functional as F

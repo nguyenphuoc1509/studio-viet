@@ -60,6 +60,11 @@ if errorlevel 1 (
 pushd "%~dp0desktop"
 call npm install
 popd
+REM --- Trinh chinh sua Remotion (Buoc 3) ---
+pushd "%~dp0remotion_edit"
+call npm install --no-audit --no-fund
+call npx remotion browser ensure
+popd
 
 echo XONG! Mo ung dung: 3_MoStudioDesktop.bat  (hoac ban web: 2_MoStudio.bat)
 pause

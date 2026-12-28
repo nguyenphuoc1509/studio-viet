@@ -35,6 +35,8 @@ SanDeTai-TQ\1_CaiDat.bat
 StudioViet\1_CaiDat.bat
 ```
 
+Đã cài từ trước, chỉ thêm trình chỉnh sửa Remotion: `StudioViet\9_CaiRemotion.bat`.
+
 Mở ứng dụng: `StudioViet\3_MoStudioDesktop.bat` (hoặc bản web: `StudioViet\2_MoStudio.bat` → http://127.0.0.1:7861).
 
 Hướng dẫn chi tiết bằng tiếng Việt nằm trong file `HUONG_DAN.txt` của từng thư mục.
@@ -43,7 +45,7 @@ Hướng dẫn chi tiết bằng tiếng Việt nằm trong file `HUONG_DAN.txt`
 
 1. **Đề tài hot** → lọc theo ngách → xem trên Douyin ngay trong ứng dụng → ★ lưu ý tưởng.
 2. Tự nghiên cứu và viết kịch bản tiếng Việt → `VoiceAI-Local\3_DocVanBanDai.bat` đọc bằng giọng của bạn.
-3. Với video đã được cấp phép: **Thuyết minh** → Bước 1 nhận dạng & dịch (sửa bản dịch trong bảng) → Bước 2 xuất MP4 có thuyết minh và phụ đề.
+3. Với video đã được cấp phép: **Thuyết minh** → Bước 1 nhận dạng & dịch (sửa bản dịch trong bảng) → Bước 2 xuất MP4 có thuyết minh và phụ đề → (tùy chọn) Bước 3 mở bản dựng trong **Remotion Studio** để xem lại, sửa từng câu Vietsub/thuyết minh trên dòng thời gian rồi xuất lại.
 
 ## Công nghệ và giấy phép bên thứ ba
 
@@ -57,6 +59,7 @@ Repo này chỉ chứa mã của Studio Việt. Các thành phần dưới đây
 | [Qwen3](https://ollama.com/library/qwen3) qua Ollama | Dịch thuyết minh |
 | [opus-mt-zh-vi](https://huggingface.co/Helsinki-NLP/opus-mt-zh-vi) | Dịch tiêu đề / dịch dự phòng |
 | [Demucs](https://github.com/facebookresearch/demucs) | Tách lời và nhạc nền |
+| [Remotion](https://www.remotion.dev) | Trình chỉnh sửa và xuất bản dựng ở Bước 3 (giấy phép Remotion: miễn phí cho cá nhân và nhóm nhỏ) |
 | [DailyHotApi](https://github.com/imsyy/DailyHotApi) | Bảng hot công khai |
 | [Gradio](https://github.com/gradio-app/gradio), [Electron](https://github.com/electron/electron), [ffmpeg](https://ffmpeg.org) | Giao diện, ứng dụng desktop, xử lý video |
 

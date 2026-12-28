@@ -18,6 +18,7 @@ import gradio as gr
 import numpy as np
 import pandas as pd
 
+import remotion_xuat as R
 import xu_ly as X
 
 GOC = Path(__file__).resolve().parent
@@ -181,7 +182,8 @@ def dich_lai(df, tm, model, phong_cach, tu_bt=True, may_ai="ollama"):
 
 
 def buoc2(df, tm, che_do, giong, tieng_goc, muc_nen, toc_max, gan_cung, song_ngu, che_goc=True,
-          kieu_che="khung", do_dam=100, co_chu=100, mau_khung="trang", tren=62, duoi=98, can_sub=True):
+          kieu_che="khung", do_dam=100, co_chu=100, mau_khung="trang", tren=62, duoi=98, can_sub=True,
+          tao_rm=True):
     nk = Nhat()
     if df is None or not tm:
         yield None, None, "Làm Bước 1 trước."
@@ -255,8 +257,10 @@ def buoc2(df, tm, che_do, giong, tieng_goc, muc_nen, toc_max, gan_cung, song_ngu
                 raise RuntimeError("Chưa chọn giọng (bỏ file vào Documents\\VoiceAI-Local\\giong_mau).")
             nk("Đọc thuyết minh bằng giọng clone (VieNeu)...")
             yield None, str(srt), str(nk)
-            giong_am = X.thuyet_minh(doan, X.VOICE / "giong_mau" / giong, info["dai"], toc_max, tm, nk)
-        am = X.tron(giong_am, nen, muc if co_tm else (0 if tieng_goc == "Giữ nguyên" else muc))
+            giong_am = X.thuyet_minh(doan, X.VOICE / "giong_mau" / giong, info["dai"], toc_max, tm, nk,
+                                     luu_cau=tm / "rm_thuyet_minh" if tao_rm else None)
+        muc_that = muc if co_tm else (0 if tieng_goc == "Giữ nguyên" else muc)
+        am = X.tron(giong_am, nen, muc_that)
         X.ghi_wav(tm / "am_cuoi.wav", am, X.SR_RA)
 
         ra = tm / f"KET_QUA_{che_do.replace(' + ', '_').replace(' ', '_')}.mp4"
@@ -265,10 +269,65 @@ def buoc2(df, tm, che_do, giong, tieng_goc, muc_nen, toc_max, gan_cung, song_ngu
         X.xuat_video(video, tm / "am_cuoi.wav", srt if (co_sub and gan_cung) else None, ra, info, nk, vung=vung,
                      doan=doan, kieu_che=kieu_che, do_dam=do_dam / 100, co_chu=co_chu / 100, mau=mau_khung)
         nk(f"XONG: {ra}")
+        if tao_rm:
+            try:
+                R.tao_ban_dung(tm, info, doan, vung, nen_p, muc_that, co_sub, co_tm, kieu_che, do_dam / 100,
+                               co_chu / 100, mau_khung, nk)
+                nk("-> Muốn xem/sửa từng câu: bấm 'Mở trình chỉnh sửa Remotion' ở Bước 3.")
+            except Exception as e:
+                nk(f"  (Không tạo được bản chỉnh sửa Remotion: {e})")
         yield str(ra), str(srt), str(nk)
     except Exception as e:
         nk(f"LỖI: {e}")
         yield None, None, str(nk)
+
+
+def _ma_rm(tm):
+    if not tm or not (Path(tm) / "remotion_ma.txt").exists():
+        raise RuntimeError("Chưa có bản chỉnh sửa: chạy Bước 2 (tích 'Tạo bản chỉnh sửa Remotion') trước.")
+    return (Path(tm) / "remotion_ma.txt").read_text(encoding="utf-8").strip()
+
+
+def mo_rm(tm):
+    nk = Nhat()
+    try:
+        url = R.mo_studio(_ma_rm(tm), nk)
+        nk(f"Đã mở trình chỉnh sửa: {url}")
+        nk("Bấm vào từng câu trên dòng thời gian để sửa chữ, vị trí khung, cỡ chữ, màu, thời gian;"
+           " kéo/cắt từng câu thuyết minh. Sửa xong quay lại đây bấm 'Xuất video từ bản đã chỉnh'.")
+    except Exception as e:
+        nk(f"LỖI: {e}")
+    return str(nk)
+
+
+def xuat_rm(tm):
+    nk = Nhat()
+    try:
+        ma = _ma_rm(tm)
+        ra = Path(tm) / f"KET_QUA_DA_CHINH_{datetime.now():%H%M%S}.mp4"
+        nk("Xuất video từ bản đã chỉnh (lần đầu tải trình duyệt dựng hình ~100MB)...")
+        yield None, str(nk)
+        import threading
+        loi = []
+        t = threading.Thread(target=lambda: _chay_bat_loi(lambda: R.xuat(ma, ra, nk), loi), daemon=True)
+        t.start()
+        while t.is_alive():
+            time.sleep(1.5)
+            yield None, str(nk)
+        if loi:
+            raise loi[0]
+        nk(f"XONG: {ra}")
+        yield str(ra), str(nk)
+    except Exception as e:
+        nk(f"LỖI: {e}")
+        yield None, str(nk)
+
+
+def _chay_bat_loi(f, loi):
+    try:
+        f()
+    except Exception as e:  # chuyen loi ve luong giao dien
+        loi.append(e)
 
 
 def mo_thu_muc(tm):
@@ -356,6 +415,7 @@ with gr.Blocks(title="Studio Việt") as app:
                                  value="trang", label="Màu khung nền")
             do_dam = gr.Slider(50, 100, value=100, step=5, label="Độ đậm khung nền (%)")
             co_chu = gr.Slider(60, 140, value=100, step=5, label="Cỡ chữ Vietsub (%)")
+        tao_rm = gr.Checkbox(True, label="Tạo bản chỉnh sửa Remotion (xem lại & sửa từng câu sau khi xong)")
         b2 = gr.Button("Bước 2 · Tạo video", variant="primary")
         with gr.Row():
             v_ra = gr.Video(label="Kết quả")
@@ -363,10 +423,22 @@ with gr.Blocks(title="Studio Việt") as app:
                 f_srt = gr.File(label="Phụ đề .srt")
                 log2 = gr.Textbox(label="Tiến trình", lines=10)
                 b_tm = gr.Button("Mở thư mục dự án")
+        gr.Markdown("### Bước 3 · Xem lại & chỉnh sửa (Remotion) — tùy chọn\n"
+                    "Mở bản dựng trong Remotion Studio: mỗi câu Vietsub và mỗi câu thuyết minh là một khối riêng trên "
+                    "dòng thời gian. Sửa chữ, kéo vị trí/kích thước khung che, cỡ chữ, màu, dời/cắt thời gian, chỉnh âm "
+                    "lượng. Chỉnh sửa tự lưu. Xong thì bấm Xuất.")
+        with gr.Row():
+            b_rm = gr.Button("Mở trình chỉnh sửa Remotion")
+            b_rmx = gr.Button("Xuất video từ bản đã chỉnh", variant="primary")
+        with gr.Row():
+            v_rm = gr.Video(label="Video đã chỉnh")
+            log3 = gr.Textbox(label="Tiến trình Bước 3", lines=8)
         b1.click(buoc1, [f_vid, nn, mdl, pc, tu_bt, ai, nn_phu, co_sub, nn_sub, tren, duoi, fps_sub, nghe_them], [bang_dich, tm_state, log1])
         b_khoa.click(luu_khoa, khoa, tt_khoa)
         b_dl.click(dich_lai, [bang_dich, tm_state, mdl, pc, tu_bt, ai], [bang_dich, log1])
-        b2.click(buoc2, [bang_dich, tm_state, che_do, gi, tg, mn, tmx, gc_, sn, che, kieu_che, do_dam, co_chu, mau_khung, tren, duoi, can_sub], [v_ra, f_srt, log2])
+        b2.click(buoc2, [bang_dich, tm_state, che_do, gi, tg, mn, tmx, gc_, sn, che, kieu_che, do_dam, co_chu, mau_khung, tren, duoi, can_sub, tao_rm], [v_ra, f_srt, log2])
+        b_rm.click(mo_rm, tm_state, log3)
+        b_rmx.click(xuat_rm, tm_state, [v_rm, log3])
         b_lm.click(lambda: gr.update(choices=ds_giong()), None, gi)
         b_tm.click(mo_thu_muc, tm_state)
 
